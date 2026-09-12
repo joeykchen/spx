@@ -92,3 +92,22 @@ func ExampleLimitPrecision() {
 	// 0
 	// 5e-10
 }
+
+func TestExactEquality(t *testing.T) {
+	for _, n := range []float64{0, -1, 1, 116, 1e12, math.MaxFloat64, math.Inf(-1)} {
+		next := math.Nextafter(n, math.Inf(1))
+		if got := scratchcompat.Compare(n, next); got != -1 || scratchcompat.Equal(spx.NewValue(n), next) {
+			t.Errorf("adjacent values %g and %g: Compare = %d, want -1 and unequal", n, next, got)
+		}
+	}
+	nan := math.NaN()
+	if got := scratchcompat.Compare(nan, 1); got != 1 || scratchcompat.Compare(1, nan) != -1 {
+		t.Errorf("NaN should compare as text against 1, Compare(NaN, 1) = %d", got)
+	}
+	if scratchcompat.Equal(nan, 1) || !scratchcompat.Equal(nan, "NaN") || !scratchcompat.Equal(nan, nan) {
+		t.Error("NaN should compare equal to its text representation")
+	}
+	if !spx.NewValue(116.00000000000001).Equal(116) {
+		t.Error("spx.Value.Equal lost its rounding tolerance")
+	}
+}

@@ -94,9 +94,20 @@ func CharAt(s string, idx int) string {
 // ignoring case. It returns -1, 0, or 1 without Equal's numeric tolerance.
 // Value operands are unwrapped once.
 func Compare(v1, v2 any) int {
+	return compare(v1, v2, false)
+}
+
+// CompareExact implements Scratch comparison, with NaN operands compared as text.
+func CompareExact(v1, v2 any) int {
+	return compare(v1, v2, true)
+}
+
+func compare(v1, v2 any, nanAsText bool) int {
 	v1, v2 = UnwrapValue(v1), UnwrapValue(v2)
 	if n1, n2, ok := comparisonNumbers(v1, v2); ok {
 		switch {
+		case nanAsText && (math.IsNaN(n1) || math.IsNaN(n2)):
+			return compareStrings(v1, v2)
 		case n1 < n2:
 			return -1
 		case n1 > n2:
