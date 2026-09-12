@@ -18,6 +18,7 @@ package scratch
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -33,12 +34,29 @@ func UnwrapValue(v any) any {
 	return v
 }
 
-// ToString returns "" for nil and fmt.Sprint(v) otherwise.
+// ToString formats Scratch numbers as JavaScript does and nil as empty text.
+// Native integers and other Go values keep their usual text representation.
 func ToString(v any) string {
 	if v == nil {
 		return ""
 	}
-	return fmt.Sprint(v)
+	number, ok := v.(float64)
+	if !ok {
+		return fmt.Sprint(v)
+	}
+	switch {
+	case number == 0:
+		return "0"
+	case math.IsInf(number, 1):
+		return "Infinity"
+	case math.IsInf(number, -1):
+		return "-Infinity"
+	case math.Abs(number) >= 1e-6 && math.Abs(number) < 1e21:
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+	// Go pads single-digit exponents; JavaScript renders e-7, for example.
+	text := strconv.FormatFloat(number, 'e', -1, 64)
+	return strings.Replace(text, "e-0", "e-", 1)
 }
 
 // toInt converts values to int, accepting compound signs and preserving integer

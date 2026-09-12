@@ -45,7 +45,7 @@ func FormatMonitorValue(value any) string {
 
 func formatMonitorFloat(value float64) string {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return ToString(value)
+		return strconv.FormatFloat(value, 'g', -1, 64)
 	}
 	if math.Abs(value) >= monitorLargeValue {
 		return strconv.FormatFloat(value, 'e', -1, 64)
