@@ -50,7 +50,7 @@ func (p *UiAsk) OnStart() {
 
 // Update handles Enter key presses.
 func (p *UiAsk) Update() {
-	enterPressed := engine.Managers().InputMgr.GetKey(int64(gdx.KeyEnter)) || engine.Managers().InputMgr.GetKey(int64(gdx.KeyKPEnter))
+	enterPressed := askEnterPressed()
 	// Trigger only on key press (not held down)
 	if enterPressed && !p.lastEnterState {
 		p.handleCheck()
@@ -68,13 +68,24 @@ func (p *UiAsk) Show(showQuestionInPanel bool, question string, onCheck func(str
 	}
 	engine.Managers().UiMgr.SetText(p.input.GetId(), "")
 	engine.Managers().UiMgr.SetVisible(p.GetId(), true)
-	p.lastEnterState = false
+	p.lastEnterState = askEnterPressed()
 }
 
 // handleCheck hides the dialog before invoking the callback, if present.
 func (p *UiAsk) handleCheck() {
-	if p.OnCheck != nil {
-		p.SetVisible(false)
-		p.OnCheck(p.input.GetText())
+	if callback := p.OnCheck; callback != nil {
+		p.Hide()
+		callback(p.input.GetText())
 	}
+}
+
+// Hide releases the submitted or canceled question callback.
+func (p *UiAsk) Hide() {
+	p.OnCheck = nil
+	p.SetVisible(false)
+}
+
+func askEnterPressed() bool {
+	input := &engine.Managers().InputMgr
+	return input.GetKey(int64(gdx.KeyEnter)) || input.GetKey(int64(gdx.KeyKPEnter))
 }

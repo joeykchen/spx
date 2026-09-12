@@ -57,6 +57,8 @@ func (p *Game) reset() {
 	p.EraseAll()
 
 	p.scriptEvents.manager.Reset()
+	p.dialogState.questions.clear(true)
+	p.syncQuestions()
 	p.scene.reset()
 
 	p.debugState.DebugPanel = nil

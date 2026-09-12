@@ -61,6 +61,9 @@ func main() {
 		}
 	}
 	var game spx.Game
+	if game.Answer() != "" {
+		panic("initial answer")
+	}
 	var backdrop compat.BackdropResolver = &game
 	if compat.ResolveBackdropIndex(backdrop, "3") != 2 {
 		panic("native and interpreted backdrop resolvers")

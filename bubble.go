@@ -158,8 +158,17 @@ func (b *bubbleComponent) upsertQuote(message, description string) bubbleToken {
 }
 
 func (b *bubbleComponent) stopText() {
+	b.stopTextIfCurrent(bubbleToken{})
+}
+
+// An empty token stops any text. A question may retire only its own bubble.
+func (b *bubbleComponent) stopTextIfCurrent(token bubbleToken) {
 	b.mu.Lock()
 	textObj := b.textObj
+	if token.bubble != nil && (textObj == nil || token.bubble != &textObj.bubbleBase || token.generation != textObj.generation) {
+		b.mu.Unlock()
+		return
+	}
 	b.textObj = nil
 	if textObj != nil {
 		textObj.timedRemovalPending = false

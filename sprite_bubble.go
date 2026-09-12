@@ -30,15 +30,7 @@ func (p *SpriteImpl) Ask(question any) {
 		spxlog.Debug("Ask: sprite=%s, msg=%v", p.name, question)
 	}
 	msgStr := dialogText(question)
-
-	isVisible := p.Visible()
-	if isVisible {
-		p.sayOrThink(msgStr, ui.StyleSay)
-	}
-	showQuestionInPanel := !isVisible
-	p.g.ask(showQuestionInPanel, msgStr, func(answer string) {
-		p.stopTextBubble()
-	})
+	p.g.ask(p, msgStr)
 }
 
 // XGo optional parameters default to zero, so only explicit overloads treat zero as a duration.

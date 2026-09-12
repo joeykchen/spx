@@ -119,7 +119,8 @@ type gameDisplayState struct {
 
 type gameDialogState struct {
 	AskPanel  *ui.UiAsk
-	AnswerVal string
+	questions questionQueue
+	view      questionView
 }
 
 type gameDebugState struct {
@@ -161,11 +162,11 @@ func (p *Game) Dayssince2000() float64 {
 // Dialog.
 func (p *Game) Ask(question any) {
 	msgStr := dialogText(question)
-	p.ask(true, msgStr, func(answer string) {})
+	p.ask(nil, msgStr)
 }
 
 func (p *Game) Answer() string {
-	return p.dialogState.AnswerVal
+	return p.dialogState.questions.answerText()
 }
 
 func (p *Game) initGame(sprites []Sprite) *Game {
@@ -196,24 +197,6 @@ func (p *Game) setDebugFlags(flags dbgFlags) {
 
 func (p *Game) baseGame() *Game {
 	return p
-}
-
-// showQuestionInPanel controls whether the question appears in the bottom Ask panel.
-func (p *Game) ask(showQuestionInPanel bool, question string, callback func(string)) {
-	if p.dialogState.AskPanel == nil {
-		p.dialogState.AskPanel = ui.NewUiAsk()
-		p.scene.add(p.dialogState.AskPanel)
-	}
-	hasAnswer := false
-	p.dialogState.AskPanel.Show(showQuestionInPanel, question, func(msg string) {
-		p.dialogState.AnswerVal = msg
-		callback(msg)
-		hasAnswer = true
-	})
-	for !hasAnswer {
-		p.dialogState.AskPanel.Update()
-		engine.WaitNextFrame()
-	}
 }
 
 func currentGame() *Game {

@@ -38,6 +38,9 @@ type askInputMgr struct {
 func TestUiAskShow(t *testing.T) {
 	wrap.Init(func(call func()) { call() })
 	original := gdx.UiMgr
+	oldInput := gdx.InputMgr
+	gdx.InputMgr = &askInputMgr{}
+	t.Cleanup(func() { gdx.InputMgr = oldInput })
 	mgr := &askShowUiMgr{IUiMgr: original}
 	gdx.UiMgr = mgr
 	t.Cleanup(func() {
@@ -125,7 +128,9 @@ func TestUiAskShow(t *testing.T) {
 			if !callbackCalled {
 				t.Error("Ask callback was not retained")
 			}
-			panel.OnCheck = nil
+			if panel.OnCheck != nil {
+				t.Fatal("submitted callback was retained")
+			}
 			mgr.visible[rootID] = true
 			panel.handleCheck()
 			if !mgr.visible[rootID] {
@@ -145,14 +150,16 @@ func TestUiAskUpdateOnlySubmitsOnKeyEdge(t *testing.T) {
 	field := &UiNode{}
 	field.SetId(2)
 	count := 0
-	panel := &UiAsk{input: field, OnCheck: func(s string) {
+	callback := func(s string) {
 		if s != "answer" {
 			t.Errorf("answer=%q", s)
 		}
 		count++
-	}}
+	}
+	panel := &UiAsk{input: field}
 	panel.SetId(1)
 	for _, key := range []int64{int64(gdx.KeyEnter), int64(gdx.KeyKPEnter)} {
+		panel.OnCheck = callback
 		input.pressed[key] = true
 		panel.Update()
 		panel.Update()

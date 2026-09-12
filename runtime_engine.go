@@ -104,6 +104,7 @@ func (p *Game) OnEngineRender(float64) {
 		if !p.lifecycle.loaded.Load() {
 			return
 		}
+		p.updateQuestions()
 		p.camera.onUpdate()
 		activeShapes := p.scene.getTempShapes()
 		p.flushSpriteProxyChanges(activeShapes)

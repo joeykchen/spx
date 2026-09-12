@@ -250,6 +250,9 @@ func TestUiMonitorFactoryInitializesFirstRender(t *testing.T) {
 
 func TestUIAskBoundButtonSubmitsCurrentAnswer(t *testing.T) {
 	mgr := setupUILifecycle(t)
+	oldInput := gdx.InputMgr
+	gdx.InputMgr = &askInputMgr{}
+	t.Cleanup(func() { gdx.InputMgr = oldInput })
 	panel := engine.CreateEngineUIForType[UiAsk]("")
 	for _, answer := range []string{"first answer", "下一题"} {
 		calls := 0
@@ -264,6 +267,39 @@ func TestUIAskBoundButtonSubmitsCurrentAnswer(t *testing.T) {
 		if calls != 1 {
 			t.Fatalf("button invoked callback %d times, want once", calls)
 		}
+	}
+}
+
+func TestUIAskHeldEnterDoesNotAnswerNextPrompt(t *testing.T) {
+	setupUILifecycle(t)
+	oldInput := gdx.InputMgr
+	input := &askInputMgr{pressed: map[int64]bool{}}
+	gdx.InputMgr = input
+	t.Cleanup(func() { gdx.InputMgr = oldInput })
+	panel := engine.CreateEngineUIForType[UiAsk]("")
+	var answers int
+	onAnswer := func(string) { answers++ }
+	panel.Show(true, "first", onAnswer)
+	input.pressed[int64(gdx.KeyEnter)] = true
+	panel.Update()
+	panel.Show(true, "second", onAnswer)
+	panel.Update()
+	if answers != 1 {
+		t.Fatalf("holding Enter through the next prompt submitted %d answers", answers)
+	}
+	input.pressed[int64(gdx.KeyEnter)] = false
+	panel.Update()
+	input.pressed[int64(gdx.KeyKPEnter)] = true
+	panel.Update()
+	panel.checkBtn.V_OnUiClick()
+	if answers != 2 {
+		t.Fatalf("fresh Enter followed by a late click submitted %d answers", answers)
+	}
+	panel.Show(true, "canceled", onAnswer)
+	panel.Hide()
+	panel.checkBtn.V_OnUiClick()
+	if answers != 2 {
+		t.Fatal("a hidden prompt accepted an answer")
 	}
 }
 

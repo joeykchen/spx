@@ -93,6 +93,7 @@ func (p *Game) Stop(kind StopKind) {
 // stopAllResources removes clones and resets effects and audio.
 // The caller must remain alive for engine calls during cleanup.
 func (p *Game) stopAllResources() {
+	p.dialogState.questions.clear(false)
 	p.visualObject.clearGraphicEffects()
 	p.soundMgr.StopAll()
 	p.clearSoundEffects(p.audioState.SoundObj)

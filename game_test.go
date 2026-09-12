@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -2321,6 +2322,9 @@ func newAskTestUiMgr(base pkgengine.IUiMgr) *askTestUiMgr {
 
 func installAskTestUiMgr(t *testing.T) *askTestUiMgr {
 	t.Helper()
+	oldInput := pkgengine.InputMgr
+	pkgengine.InputMgr = askDelayedInputMgr{}
+	t.Cleanup(func() { pkgengine.InputMgr = oldInput })
 	setupImmediateEngineCalls(t)
 	original := pkgengine.UiMgr
 	mgr := newAskTestUiMgr(original)
@@ -3160,9 +3164,6 @@ func TestAskQuestionPlacement(t *testing.T) {
 
 func TestAskWaitsForAnswerAcrossFrames(t *testing.T) {
 	mgr := installAskTestUiMgr(t)
-	originalInput := pkgengine.InputMgr
-	pkgengine.InputMgr = askDelayedInputMgr{}
-	t.Cleanup(func() { pkgengine.InputMgr = originalInput })
 	t.Cleanup(clock.ClearTimers)
 	currentScheduler := setupRuntimeScheduler(t)
 	clock.Start()
@@ -3171,6 +3172,7 @@ func TestAskWaitsForAnswerAcrossFrames(t *testing.T) {
 	answered := false
 	thread := currentScheduler.Create(game, func(coroutine.Thread) { game.Ask("later?"); answered = true })
 	currentScheduler.JoinFirstSlice(thread)
+	game.syncQuestions()
 	if answered || game.dialogState.AskPanel == nil || !mgr.visible[mgr.askRoot] {
 		t.Fatal("Ask did not suspend while displaying its question")
 	}
@@ -3181,6 +3183,162 @@ func TestAskWaitsForAnswerAcrossFrames(t *testing.T) {
 		t.Fatalf("Ask resumed=%v, answer=%q", answered, game.Answer())
 	}
 	currentScheduler.Join(thread)
+}
+
+func TestAskQueueWaitsForEachAnswer(t *testing.T) {
+	co, game, _ := setupFrameSyncGame(t)
+	mgr := installAskTestUiMgr(t)
+	spoken := make(chan string, 2)
+	start := func(question string) coroutine.Thread {
+		thread := co.Create(game, func(coroutine.Thread) {
+			game.Ask(question)
+			spoken <- game.Answer()
+		})
+		co.JoinFirstSlice(thread)
+		game.OnEngineRender(0)
+		return thread
+	}
+	first := start("first?")
+	stale := game.dialogState.AskPanel.OnCheck
+	second := start("second?")
+	label := mgr.bound[askTestBinding{parent: mgr.askRoot, path: "MF/Frame/AskBody/LabelAsk"}]
+	if mgr.text[label] != "first?" {
+		t.Fatalf("second Ask replaced the first prompt with %q", mgr.text[label])
+	}
+	stale("one")
+	co.Join(first)
+	game.OnEngineRender(0)
+	if answer := <-spoken; answer != "one" || mgr.text[label] != "second?" || len(spoken) != 0 {
+		t.Fatalf("first answer=%q, next prompt=%q, extra answers=%d", answer, mgr.text[label], len(spoken))
+	}
+	stale("late")
+	if game.Answer() != "one" {
+		t.Fatal("a previous prompt overwrote the answer")
+	}
+	game.dialogState.AskPanel.OnCheck("two")
+	co.Join(second)
+	game.OnEngineRender(0)
+	if answer := <-spoken; answer != "two" || mgr.visible[mgr.askRoot] {
+		t.Fatalf("last answer=%q, panel visible=%v", answer, mgr.visible[mgr.askRoot])
+	}
+}
+
+func TestAskQueueCancelsDestroyedClones(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprintf("active=%v", active), func(t *testing.T) {
+			game := setupCloneLimitGame(t)
+			mgr := installAskTestUiMgr(t)
+			clone := newCloneLimitSprite(game, "clone")
+			clone.spriteState.cloned = true
+			clone.spriteState.isVisible = true
+			start := func(owner any, ask func()) coroutine.Thread {
+				thread := scheduler.Create(owner, func(coroutine.Thread) { ask() })
+				scheduler.JoinFirstSlice(thread)
+				game.syncQuestions()
+				return thread
+			}
+			stageAsk := func() { game.Ask("stage?") }
+			cloneAsk := func() { clone.Ask("clone?"); t.Error("deleted clone resumed") }
+			var stage, cloneThread coroutine.Thread
+			if active {
+				cloneThread = start(&clone.SpriteImpl, cloneAsk)
+				stage = start(game, stageAsk)
+			} else {
+				stage = start(game, stageAsk)
+				cloneThread = start(&clone.SpriteImpl, cloneAsk)
+			}
+			old := game.dialogState.AskPanel.OnCheck
+			clone.DeleteThisClone()
+			if active {
+				old("after deletion")
+				if game.Answer() != "" {
+					t.Fatal("deleted clone's prompt accepted an answer")
+				}
+			}
+			scheduler.Join(cloneThread)
+			game.syncQuestions()
+			label := mgr.bound[askTestBinding{parent: mgr.askRoot, path: "MF/Frame/AskBody/LabelAsk"}]
+			if mgr.text[label] != "stage?" || !mgr.visible[mgr.askRoot] {
+				t.Fatal("removing a clone lost the stage prompt")
+			}
+			game.dialogState.AskPanel.OnCheck("stage answer")
+			scheduler.Join(stage)
+			game.syncQuestions()
+			if mgr.visible[mgr.askRoot] || game.Answer() != "stage answer" {
+				t.Fatal("deleted clone left a question behind")
+			}
+		})
+	}
+}
+
+func TestAskQueueStopAndReset(t *testing.T) {
+	game := setupStageLoadTestGame(t, gameTestFS{}).baseGame()
+	mgr := installAskTestUiMgr(t)
+	co := setupRuntimeScheduler(t)
+	mgr.onAskVisible = func() { game.dialogState.AskPanel.OnCheck("previous") }
+	game.Ask("answered")
+	game.syncQuestions()
+	start := func() coroutine.Thread {
+		thread := co.Create(game, func(coroutine.Thread) {
+			game.Ask("pending")
+			t.Error("canceled Ask returned as if answered")
+		})
+		co.JoinFirstSlice(thread)
+		game.syncQuestions()
+		return thread
+	}
+	first, second := start(), start()
+	stale := game.dialogState.AskPanel.OnCheck
+	co.Join(co.Create(game, func(coroutine.Thread) { game.Stop(AllStop) }))
+	co.Join(first)
+	co.Join(second)
+	stale("stopped")
+	game.syncQuestions()
+	if mgr.visible[mgr.askRoot] || game.Answer() != "previous" {
+		t.Fatal("Stop All retained a prompt or reset the previous answer")
+	}
+	third := start()
+	stale = game.dialogState.AskPanel.OnCheck
+	game.OnEngineReset()
+	co.Join(third)
+	stale("reset")
+	if game.Answer() != "" || game.dialogState.AskPanel != nil {
+		t.Fatal("reset kept a question or an answer")
+	}
+}
+
+func TestAskQueueStopDuringSubmission(t *testing.T) {
+	co := setupRuntimeScheduler(t)
+	for range 32 {
+		var q questionQueue
+		request := &pendingQuestion{ctx: t.Context(), ready: co.NewLatch()}
+		q.add(request)
+		var callers sync.WaitGroup
+		callers.Go(func() { q.submit(request, "submitted") })
+		callers.Go(func() { q.clear(false) })
+		callers.Wait()
+		<-request.ready.Done()
+		q.submit(request, "late")
+		if got := q.answerText(); request.answered != (got == "submitted") || got == "late" || q.front() != nil {
+			t.Fatalf("stop and submit left answered=%v, text=%q", request.answered, got)
+		}
+	}
+}
+
+func TestAskQueueRetiresOnlyItsOwnBubble(t *testing.T) {
+	installAskTestUiMgr(t)
+	co := setupRuntimeScheduler(t)
+	game, sprite, component := newBubbleTestSprite()
+	thread := co.Create(sprite, func(coroutine.Thread) { sprite.Ask("question") })
+	co.JoinFirstSlice(thread)
+	game.syncQuestions()
+	sprite.Say__0("new speech")
+	game.dialogState.AskPanel.OnCheck("answer")
+	co.Join(thread)
+	game.syncQuestions()
+	if component.textObj == nil || component.textObj.msg != "new speech" {
+		t.Fatal("retiring a question cleared later speech")
+	}
 }
 
 func TestSpriteDialogueDebugModeKeepsPresentationAndAnswer(t *testing.T) {
