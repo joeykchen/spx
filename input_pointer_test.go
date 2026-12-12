@@ -218,6 +218,48 @@ func TestSpriteDragClickAndSwipeRouting(t *testing.T) {
 	}
 }
 
+func TestSpriteDragPressPicksEachCandidateOnce(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		hit  pkgengine.Object
+		want []pkgengine.Object
+	}{
+		{"foreground draggable", 4, []pkgengine.Object{4}},
+		{"foreground click, background drag", 3, []pkgengine.Object{4, 3, 1}},
+		{"background only", 1, []pkgengine.Object{4, 3, 2, 1}},
+		{"no hit", 0, []pkgengine.Object{4, 3, 2, 1}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, game, back := setupSpriteDragTest(t)
+			game.scene.add(newDragTestSprite(game, "middle", 2))
+			game.scene.add(newDragTestSprite(game, "clickable", 3))
+			top := newDragTestSprite(game, "top", 4)
+			top.SetDragMode(Draggable)
+			game.scene.add(top)
+			var queried []pkgengine.Object
+			pkgengine.SpriteMgr.(*dragSpriteMgr).hit = func(id pkgengine.Object, _ mathf.Vec2) bool {
+				queried = append(queried, id)
+				return id <= test.hit
+			}
+			point := mathf.NewVec2(10, 20)
+			dispatchSpriteDragFrame(s, game, point, &eventLeftButtonDown{Pos: point})
+			if !slices.Equal(queried, test.want) {
+				t.Fatalf("hit tests = %v, want %v", queried, test.want)
+			}
+			want := back
+			switch test.hit {
+			case 0:
+				want = nil
+			case 4:
+				want = top
+			}
+			if game.inputMgr.drag.target != want {
+				t.Fatalf("drag target = %p, want %p", game.inputMgr.drag.target, want)
+			}
+		})
+	}
+}
+
 func TestSpriteDragNonDraggableForegroundDoesNotBlockDrag(t *testing.T) {
 	currentScheduler, game, sprite := setupSpriteDragTest(t)
 	top := newDragTestSprite(game, "top", 2)
