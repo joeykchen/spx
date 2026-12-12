@@ -589,12 +589,12 @@ func TestMotionOptions(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotSpeed, gotAnimation := motionOptions(tt.opts)
-			if gotSpeed != tt.wantSpeed {
-				t.Fatalf("speed = %v, want %v", gotSpeed, tt.wantSpeed)
+			got := motionOptions(tt.opts)
+			if got.Speed != tt.wantSpeed {
+				t.Fatalf("speed = %v, want %v", got.Speed, tt.wantSpeed)
 			}
-			if gotAnimation != tt.wantAnimation {
-				t.Fatalf("animation = %q, want %q", gotAnimation, tt.wantAnimation)
+			if got.Animation != tt.wantAnimation {
+				t.Fatalf("animation = %q, want %q", got.Animation, tt.wantAnimation)
 			}
 		})
 	}
@@ -704,9 +704,11 @@ func TestSpriteMotionIgnoresMissingTarget(t *testing.T) {
 		run  func(*cloneLimitSprite)
 	}{
 		{"step", func(sprite *cloneLimitSprite) { sprite.StepTo__1("missing") }},
+		{"step options", func(sprite *cloneLimitSprite) { sprite.StepToTarget("missing", &MotionOptions{Speed: 2}) }},
 		{"glide zero duration", func(sprite *cloneLimitSprite) { sprite.Glide__1("missing", 0) }},
 		{"glide nonzero duration", func(sprite *cloneLimitSprite) { sprite.Glide__1("missing", 60) }},
 		{"turn", func(sprite *cloneLimitSprite) { sprite.TurnTo__1("missing") }},
+		{"turn options", func(sprite *cloneLimitSprite) { sprite.TurnToTarget("missing", &MotionOptions{Speed: 2}) }},
 	} {
 		t.Run(action.name, func(t *testing.T) {
 			game := setupCloneLimitGame(t)
@@ -929,6 +931,57 @@ func TestSpriteMotionOverloadsKeepTargetAndOptionSemantics(t *testing.T) {
 	}
 }
 
+// Inspect the first tween slice to cover very slow positional speeds.
+func TestSpriteAnimatedMotionSpeed(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		run       func(*SpriteImpl)
+		speed     Speed
+		animation string
+	}{
+		{"step default", func(s *SpriteImpl) { s.StepTo__1("target") }, 1, "default"},
+		{"step zero", func(s *SpriteImpl) { s.StepTo__5("target", 0) }, 0.001, "default"},
+		{"step negative", func(s *SpriteImpl) { s.StepTo__b(10, 0, -1, "custom") }, 0.001, "custom"},
+		{"step options default", func(s *SpriteImpl) { s.StepToXYpos(10, 0, nil) }, 1, "default"},
+		{"step options zero", func(s *SpriteImpl) { s.StepToTarget("target", &MotionOptions{}) }, 1, "default"},
+		{"step options positive", func(s *SpriteImpl) {
+			s.StepToXYpos(10, 0, &MotionOptions{Speed: 2, Animation: "custom"})
+		}, 2, "custom"},
+		{"step tiny speed", func(s *SpriteImpl) { s.Step__1(10, 0.0001) }, 0.001, "default"},
+		{"turn tiny speed", func(s *SpriteImpl) { s.TurnWith(90, &MotionOptions{Speed: 0.0001}) }, 0.001, "default"},
+		{"turn default", func(s *SpriteImpl) { s.TurnTo__1("target") }, 1, "default"},
+		{"turn zero", func(s *SpriteImpl) { s.TurnTo__6(90, 0) }, 0.001, "default"},
+		{"turn negative", func(s *SpriteImpl) { s.TurnTo__9("target", -1, "custom") }, 0.001, "custom"},
+		{"turn options negative", func(s *SpriteImpl) { s.TurnToXYpos(10, 0, &MotionOptions{Speed: -1}) }, 1, "default"},
+		{"turn options zero", func(s *SpriteImpl) { s.TurnToTarget("target", &MotionOptions{}) }, 1, "default"},
+		{"turn options positive", func(s *SpriteImpl) { s.TurnToDir(90, &MotionOptions{Speed: 2}) }, 2, "default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(clock.ClearTimers)
+			sched := setupRuntimeScheduler(t)
+			clock.Start()
+			sprite := newTestTransformSprite(0, 0)
+			target := newTestTransformSprite(10, 0)
+			target.name = "target"
+			sprite.g.scene.add(target)
+			shared := sprite.animation().shared
+			shared.animBindings[StateStep], shared.animBindings[StateTurn] = "default", "default"
+			for _, name := range []string{"default", "custom"} {
+				shared.animations[name] = &animationEntry{name: name, config: &coreproject.AniConfig{StepDuration: 1, TurnToDuration: 1}}
+			}
+			th := sched.Create(sprite, func(coroutine.Thread) { tc.run(sprite) })
+			sched.JoinFirstSlice(th)
+			state := sprite.animation().getCurTweenState()
+			if state == nil || state.Name != tc.animation || state.Speed != tc.speed {
+				t.Errorf("motion = %+v, want %s at speed %v", state, tc.animation, tc.speed)
+			}
+			sched.Stop(th)
+			sched.Update()
+			sched.Join(th)
+		})
+	}
+}
+
 func TestTransformComponentStepUsesConfiguredAnimationDuration(t *testing.T) {
 	t.Cleanup(clock.ClearTimers)
 	currentScheduler := setupRuntimeScheduler(t)
@@ -938,7 +991,7 @@ func TestTransformComponentStepUsesConfiguredAnimationDuration(t *testing.T) {
 	sprite.animation().shared.animations["walk"] = &animationEntry{name: "walk", config: animation}
 	done := false
 	thread := currentScheduler.Create(sprite, func(coroutine.Thread) {
-		sprite.transform().stepToPos(10, 0, 1, "walk")
+		sprite.transform().stepToPos(10, 0, positionalMotion(1, "walk"))
 		done = true
 	})
 	currentScheduler.JoinFirstSlice(thread)

@@ -248,13 +248,13 @@ func TestMissingTweenAnimationUsesDirectMotion(t *testing.T) {
 	initTestMotionComponents(anim.sprite, 0, 0)
 	transform := anim.sprite.transform()
 
-	transform.stepToPos(8, 3, 1, "missing")
+	transform.stepToPos(8, 3, positionalMotion(1, "missing"))
 	if x, y := transform.getXY(); x != 8 || y != 3 {
 		t.Fatalf("position = (%v, %v), want (8, 3)", x, y)
 	}
 
 	called := false
-	transform.doTurnAnimation(0, 90, 1, "missing", func() { called = true })
+	transform.doTurnAnimation(0, 90, positionalMotion(1, "missing"), func() { called = true })
 	if !called {
 		t.Fatal("missing turn animation did not run direct motion")
 	}

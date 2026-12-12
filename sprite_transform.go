@@ -17,6 +17,8 @@
 package spx
 
 import (
+	"math"
+
 	"github.com/goplus/spbase/mathf"
 	spxlog "github.com/goplus/spx/v4/internal/base/log"
 )
@@ -83,92 +85,87 @@ func (p *SpriteImpl) Move__1(step int) {
 }
 
 func (p *SpriteImpl) Step__0(distance float64) {
-	p.transform().step(distance, 1, "")
+	p.StepWith(distance, nil)
 }
 
 func (p *SpriteImpl) Step__1(distance float64, speed float64) {
-	p.transform().step(distance, speed, "")
+	p.transform().step(distance, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) Step__2(distance float64, speed float64, animation SpriteAnimationName) {
-	p.transform().step(distance, speed, animation)
+	p.transform().step(distance, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepWith(distance float64, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().step(distance, speed, animation)
+	p.transform().step(distance, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) StepTo__0(sprite Sprite) {
-	p.transform().stepToTarget(sprite, 1, "")
+	p.StepToTarget(sprite, nil)
 }
 
 func (p *SpriteImpl) StepTo__1(name SpriteName) {
-	p.transform().stepToTarget(name, 1, "")
+	p.StepToTarget(name, nil)
 }
 
 func (p *SpriteImpl) StepTo__2(object specialObj) {
-	p.transform().stepToTarget(object, 1, "")
+	p.StepToTarget(object, nil)
 }
 
 func (p *SpriteImpl) StepTo__3(x, y float64) {
-	p.transform().stepToPos(x, y, 1, "")
+	p.StepToXYpos(x, y, nil)
 }
 
 func (p *SpriteImpl) StepTo__4(sprite Sprite, speed float64) {
-	p.transform().stepToTarget(sprite, speed, "")
+	p.transform().stepToTarget(sprite, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) StepTo__5(name SpriteName, speed float64) {
-	p.transform().stepToTarget(name, speed, "")
+	p.transform().stepToTarget(name, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) StepTo__6(object specialObj, speed float64) {
-	p.transform().stepToTarget(object, speed, "")
+	p.transform().stepToTarget(object, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) StepTo__7(x, y, speed float64) {
-	p.transform().stepToPos(x, y, speed, "")
+	p.transform().stepToPos(x, y, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) StepTo__8(sprite Sprite, speed float64, animation SpriteAnimationName) {
-	p.transform().stepToTarget(sprite, speed, animation)
+	p.transform().stepToTarget(sprite, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepTo__9(name SpriteName, speed float64, animation SpriteAnimationName) {
-	p.transform().stepToTarget(name, speed, animation)
+	p.transform().stepToTarget(name, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepTo__a(object specialObj, speed float64, animation SpriteAnimationName) {
-	p.transform().stepToTarget(object, speed, animation)
+	p.transform().stepToTarget(object, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepTo__b(x, y, speed float64, animation SpriteAnimationName) {
-	p.transform().stepToPos(x, y, speed, animation)
+	p.transform().stepToPos(x, y, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepTo__c(pos Pos) {
-	p.transform().stepToTarget(pos, 1, "")
+	p.StepToTarget(pos, nil)
 }
 
 func (p *SpriteImpl) StepTo__d(pos Pos, speed float64) {
-	p.transform().stepToTarget(pos, speed, "")
+	p.transform().stepToTarget(pos, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) StepTo__e(pos Pos, speed float64, animation SpriteAnimationName) {
-	p.transform().stepToTarget(pos, speed, animation)
+	p.transform().stepToTarget(pos, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) StepToTarget(target Target, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().stepToTarget(target, speed, animation)
+	p.transform().stepToTarget(target, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) StepToXYpos(x, y float64, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	// Coordinate overloads already have their target position, so they mirror
-	// the positional StepTo variants and skip target resolution.
-	p.transform().stepToPos(x, y, speed, animation)
+	p.transform().stepToPos(x, y, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) Glide__0(sprite Sprite, seconds Seconds) {
@@ -243,83 +240,79 @@ func (p *SpriteImpl) Heading() Direction {
 }
 
 func (p *SpriteImpl) Turn__0(direction Direction) {
-	p.transform().turn(direction, 1, "")
+	p.TurnWith(direction, nil)
 }
 
 func (p *SpriteImpl) Turn__1(direction Direction, speed float64) {
-	p.transform().turn(direction, speed, "")
+	p.transform().turn(direction, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) Turn__2(direction Direction, speed float64, animation SpriteAnimationName) {
-	p.transform().turn(direction, speed, animation)
+	p.transform().turn(direction, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) TurnWith(direction Direction, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().turn(direction, speed, animation)
+	p.transform().turn(direction, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) TurnTo__0(sprite Sprite) {
-	p.transform().turnTo(sprite, 1, "")
+	p.TurnToTarget(sprite, nil)
 }
 
 func (p *SpriteImpl) TurnTo__1(name SpriteName) {
-	p.transform().turnTo(name, 1, "")
+	p.TurnToTarget(name, nil)
 }
 
 func (p *SpriteImpl) TurnTo__2(direction Direction) {
-	p.transform().turnTo(direction, 1, "")
+	p.TurnToDir(direction, nil)
 }
 
 func (p *SpriteImpl) TurnTo__3(object specialObj) {
-	p.transform().turnTo(object, 1, "")
+	p.TurnToTarget(object, nil)
 }
 
 func (p *SpriteImpl) TurnTo__4(sprite Sprite, speed float64) {
-	p.transform().turnTo(sprite, speed, "")
+	p.transform().turnTo(sprite, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) TurnTo__5(name SpriteName, speed float64) {
-	p.transform().turnTo(name, speed, "")
+	p.transform().turnTo(name, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) TurnTo__6(direction Direction, speed float64) {
-	p.transform().turnTo(direction, speed, "")
+	p.transform().turnTo(direction, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) TurnTo__7(object specialObj, speed float64) {
-	p.transform().turnTo(object, speed, "")
+	p.transform().turnTo(object, positionalMotion(speed, ""))
 }
 
 func (p *SpriteImpl) TurnTo__8(sprite Sprite, speed float64, animation SpriteAnimationName) {
-	p.transform().turnTo(sprite, speed, animation)
+	p.transform().turnTo(sprite, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) TurnTo__9(name SpriteName, speed float64, animation SpriteAnimationName) {
-	p.transform().turnTo(name, speed, animation)
+	p.transform().turnTo(name, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) TurnTo__a(direction Direction, speed float64, animation SpriteAnimationName) {
-	p.transform().turnTo(direction, speed, animation)
+	p.transform().turnTo(direction, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) TurnTo__b(object specialObj, speed float64, animation SpriteAnimationName) {
-	p.transform().turnTo(object, speed, animation)
+	p.transform().turnTo(object, positionalMotion(speed, animation))
 }
 
 func (p *SpriteImpl) TurnToDir(dir Direction, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().turnTo(dir, speed, animation)
+	p.transform().turnTo(dir, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) TurnToTarget(target Target, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().turnTo(target, speed, animation)
+	p.transform().turnTo(target, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) TurnToXYpos(x, y float64, __xgo_optional_opts *MotionOptions) {
-	speed, animation := motionOptions(__xgo_optional_opts)
-	p.transform().turnToPos(x, y, speed, animation)
+	p.transform().turnToPos(x, y, motionOptions(__xgo_optional_opts))
 }
 
 func (p *SpriteImpl) SetHeading(direction Direction) {
@@ -360,16 +353,24 @@ func (p *SpriteImpl) getPivot() mathf.Vec2 {
 	return p.transform().pivot
 }
 
-func motionOptions(opts *MotionOptions) (speed Speed, animation SpriteAnimationName) {
-	speed = 1
+// minSpeed prevents division by zero when calculating animation duration.
+const minSpeed = 0.001
+
+// Positional overloads treat even zero and negative speeds as explicit.
+// Named arguments resolve omitted or invalid speeds before using this floor.
+func positionalMotion(speed Speed, animation SpriteAnimationName) MotionOptions {
+	return MotionOptions{Speed: math.Max(speed, minSpeed), Animation: animation}
+}
+
+func motionOptions(opts *MotionOptions) MotionOptions {
+	speed := Speed(1)
 	if opts == nil {
-		return
+		return MotionOptions{Speed: speed}
 	}
 	if opts.Speed > 0 {
 		speed = opts.Speed
 	} else if opts.Speed < 0 {
 		spxlog.Warn("MotionOptions.Speed=%v is negative, defaulting to 1", opts.Speed)
 	}
-	animation = opts.Animation
-	return
+	return positionalMotion(speed, opts.Animation)
 }
