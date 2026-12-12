@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	spxfs "github.com/goplus/spx/v4/fs"
+	spxlog "github.com/goplus/spx/v4/internal/base/log"
 	coreproject "github.com/goplus/spx/v4/internal/core/project"
 	"github.com/goplus/spx/v4/internal/engine"
 )
@@ -128,6 +129,24 @@ func openGameResources(resource any, conf *coreproject.Config) (coreproject.Open
 	}
 	opened.AssetDir = assetDir
 	return opened, nil
+}
+
+// The engine drains scripts before reset or destruction. Detach the directory
+// before calling Close so repeated cleanup cannot close it twice.
+func (p *Game) releaseProjectResources() {
+	dir := p.fs
+	p.fs = nil
+	p.tilemapMgr = tilemapManager{}
+	closeProjectDir(dir)
+}
+
+func closeProjectDir(dir spxfs.Dir) {
+	if dir == nil {
+		return
+	}
+	if err := dir.Close(); err != nil {
+		spxlog.Warn("Close project resources: %v", err)
+	}
 }
 
 func withEngineAssets(dir spxfs.Dir) spxfs.Dir {

@@ -254,7 +254,6 @@ func setupGameTestRuntime(t *testing.T, files gameTestFS, game Gamer, sprites []
 	base.gamer = game
 	base.startLoad(files)
 	base.soundMgr.Init(&fakeAudioBackend{})
-	base.tilemapMgr.g, base.tilemapMgr.fs = base, files
 	base.physicsEnabled = physics
 	base.lifecycle.loaded.Store(true)
 

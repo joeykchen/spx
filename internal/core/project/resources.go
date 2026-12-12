@@ -18,6 +18,7 @@ package project
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	iofs "io/fs"
@@ -37,29 +38,35 @@ type OpenedBuilderResources struct {
 	LoadedBuilderProject
 }
 
-func OpenBuilderResources(resource any, gameConf *Config) (OpenedBuilderResources, error) {
-	var opened OpenedBuilderResources
+// OpenBuilderResources transfers the directory to the caller only after
+// both the index and the project load successfully.
+func OpenBuilderResources(resource any, gameConf *Config) (opened OpenedBuilderResources, err error) {
 	opened.AssetDir = AssetDirFromResource(resource)
 
 	fs, err := ResourceDir(resource)
 	if err != nil {
 		return OpenedBuilderResources{}, err
 	}
+	defer func() {
+		if opened.FS != nil {
+			return
+		}
+		if closeErr := fs.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close project resources: %w", closeErr))
+		}
+	}()
 	index, packed, err := loadPackedConfigIndex(fs)
 	if err != nil {
-		fs.Close()
 		return OpenedBuilderResources{}, err
 	}
 	if packed {
 		fs = &packedConfigDir{Dir: fs, index: index}
 	}
-	opened.FS = fs
-
 	loaded, err := LoadBuilderProject(fs, gameConf)
 	if err != nil {
-		fs.Close()
 		return OpenedBuilderResources{}, err
 	}
+	opened.FS = fs
 	opened.LoadedBuilderProject = loaded
 	return opened, nil
 }

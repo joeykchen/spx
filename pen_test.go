@@ -1187,7 +1187,7 @@ func TestTilemapSyncsPenCanvasAfterWorldSize(t *testing.T) {
 	}{
 		{"setup", func(t *testing.T, game *Game, path string) {
 			project := &coreproject.ProjectConfig{TilemapPath: path}
-			plan, err := game.prepareProject(game.tilemapMgr.fs, project, reflect.Value{})
+			plan, err := game.prepareProject(game.fs, project, reflect.Value{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1278,7 +1278,6 @@ func newPenCanvasTilemapTestGame(t *testing.T) (*Game, *spyPenMgr, *penCanvasCam
 	game.displayState.WorldWidth = 480
 	game.displayState.WorldHeight = 360
 	game.tilemapMgr.g = game
-	game.tilemapMgr.fs = fs
 	game.camera = &cameraImpl{g: game}
 	game.Camera = game.camera
 	game.soundMgr.Init(&penCanvasAudioBackend{})

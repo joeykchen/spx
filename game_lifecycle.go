@@ -51,6 +51,7 @@ func (p *Game) startBootstrap(generation uint64) {
 }
 
 func (p *Game) reset() {
+	defer p.releaseProjectResources()
 	p.lifecycle.reset()
 
 	p.releaseGameAudio()

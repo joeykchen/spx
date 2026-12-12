@@ -20,7 +20,6 @@ import (
 	"path"
 
 	"github.com/goplus/spbase/mathf"
-	spxfs "github.com/goplus/spx/v4/fs"
 	spxlog "github.com/goplus/spx/v4/internal/base/log"
 	"github.com/goplus/spx/v4/internal/base/numeric"
 	"github.com/goplus/spx/v4/internal/core/collision"
@@ -33,7 +32,6 @@ type DecoratorJSON = tm.DecoratorJSON
 
 type tilemapManager struct {
 	g                *Game
-	fs               spxfs.Dir       // filesystem for loading tilemap files
 	mapData          *tm.TscnMapData // Legacy map data.
 	decoratorData    *DecoratorJSON  // Native map decorators.
 	usesNativeParser bool
@@ -50,7 +48,7 @@ type tilemapManager struct {
 // The required JSON is read and decoded before unloading the current map.
 // An empty path unloads it without selecting a replacement.
 func (p *Game) LoadTilemap(mapDir string) {
-	loaded, err := tm.Load(p.tilemapMgr.fs, mapDir)
+	loaded, err := tm.Load(p.fs, mapDir)
 	if err != nil {
 		spxlog.Panicf("Failed to load tilemap JSON file %s: %v", mapDir, err)
 	}
