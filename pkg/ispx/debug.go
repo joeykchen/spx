@@ -76,8 +76,9 @@ func (b *debuggerBinding) publish(debugger ScriptDebugger, source []byte, pkg *s
 }
 
 func (b *debuggerBinding) release() {
-	if b.unbind != nil {
-		b.unbind()
+	if unbind := b.unbind; unbind != nil {
+		// A debugger that panics must not be called again for this binding.
 		*b = debuggerBinding{}
+		unbind()
 	}
 }

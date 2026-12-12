@@ -255,6 +255,12 @@ func (s *session) handleEngineEvent(msg any) {
 		s.pendingStart = nil
 		s.event("process", msg)
 	case executableLines:
+		// A rebuild releases the old stop without a DAP resume request.
+		if s.stopped != nil {
+			s.stopped = nil
+			body := dap.ContinuedEventBody{ThreadId: scriptThreadID, AllThreadsContinued: true}
+			s.event("continued", &dap.ContinuedEvent{Body: body})
+		}
 		s.setLocations(msg)
 	case spxdebug.Stop:
 		s.reportStop(msg)

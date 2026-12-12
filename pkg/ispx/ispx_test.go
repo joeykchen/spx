@@ -186,6 +186,58 @@ func TestScriptDebuggerSurvivesInterpreterRebuild(t *testing.T) {
 	}
 }
 
+type failingScriptDebugger struct{ unbinds int }
+
+func (*failingScriptDebugger) Debug(*ixgo.DebugInfo) {}
+func (d *failingScriptDebugger) Unbind() {
+	d.unbinds++
+	if d.unbinds == 1 {
+		panic("Unbind failed")
+	}
+}
+
+func TestScriptDebuggerUnbindPanic(t *testing.T) {
+	files := fstest.MapFS{"main.xgo": {Data: []byte("func main() {}")}}
+	build := func() error { return BuildFS(files) }
+	for _, tc := range []struct {
+		name string
+		run  bool
+		stop func() error
+	}{
+		{"shutdown", true, Shutdown},
+		{"rebuild before run", false, build},
+		{"rebuild after run", true, build},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := new(failingScriptDebugger)
+			initTestInterpreter(t, WithScriptDebugger(d))
+			if err := build(); err != nil {
+				t.Fatal(err)
+			}
+			if tc.run {
+				if code, err := Run(); code != 0 || err != nil {
+					t.Fatalf("Run = %d, %v", code, err)
+				}
+			}
+			requireInterpreterPanic(t, "Unbind failed", func() { _ = tc.stop() })
+
+			// This test owns the idle interpreter. Release even a leaked lock
+			// so isolateInterpreter's cleanup can finish on a regression.
+			unlocked := mu.TryLock()
+			mu.Unlock()
+			if !unlocked {
+				t.Fatal("Unbind panic left the interpreter locked")
+			}
+			if err := build(); err != nil {
+				t.Fatal(err)
+			}
+			if d.unbinds != 1 {
+				t.Fatalf("released the same binding %d times", d.unbinds)
+			}
+		})
+	}
+}
+
 func TestInterpreterBuildMissingFunctionBody(t *testing.T) {
 	d := new(recordingScriptDebugger)
 	initTestInterpreter(t, WithScriptDebugger(d))

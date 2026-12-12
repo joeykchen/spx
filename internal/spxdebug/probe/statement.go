@@ -407,7 +407,11 @@ func (f *functionStatements) loop(stmt, target ast.Stmt, previous location) (ast
 		before = append(before, cell())
 		prologue = append(prologue, cell())
 	}
-	if f.loc(again) != loc {
+	if !again.IsValid() {
+		// A for without a condition repeats at the body, after init and post.
+		// Resolve loop variables there while reporting the original header line.
+		again = body.Lbrace
+	} else if f.loc(again) != loc {
 		again = pos
 	}
 	repeat := f.entry(again, loc)

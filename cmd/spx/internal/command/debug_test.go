@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +18,57 @@ import (
 	"github.com/goplus/spx/v4/internal/spxdebug/adapter"
 	"github.com/goplus/spx/v4/internal/spxdebug/debugtest"
 )
+
+func TestProjectPathResolutionOrder(t *testing.T) {
+	t.Chdir(t.TempDir())
+	local, linked := "game", filepath.Join("other", "game")
+	child := filepath.Join("other", "child")
+	for _, dir := range []string{local, linked, child} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the debugger follows link before interpreting "..".
+	linkErr := os.Symlink(child, "link")
+	for _, tc := range []struct {
+		command, path, want string
+		attach              bool
+	}{
+		{"clear", "link/../game", local, false},
+		{"clearbuild", "link/../game", local, false},
+		{"run", "link/../game", local, false},
+		{"run", "missing/../game", local, false},
+		{"run", "link/../game", linked, true},
+		{"debug", "link/../game", linked, false},
+	} {
+		name := tc.command
+		if tc.attach {
+			name += " --debug"
+		}
+		t.Run(name+" "+tc.path, func(t *testing.T) {
+			if linkErr != nil && strings.HasPrefix(tc.path, "link/") {
+				t.Skipf("symlink unavailable: %v", linkErr)
+			}
+			cmd := CmdTool{Args: ExtraArgs{CmdName: tc.command, Path: filepath.FromSlash(tc.path), ScriptDebug: tc.attach}}
+			spec, ok := findCommand(tc.command)
+			if !ok {
+				t.Fatalf("unknown command %q", name)
+			}
+			if err := cmd.prepareCommand(spec, "unused", "project"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.command == "debug" {
+				if err := cmd.selectDebugProject(adapter.RunConfig{Mode: "launch", Project: cmd.Args.Path}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertSameDirectory(t, cmd.TargetDir, tc.want)
+			if cmd.Args.Path != cmd.TargetDir || cmd.ProjectDir != filepath.Join(cmd.TargetDir, "project") {
+				t.Fatalf("inconsistent project paths: %q, %q, %q", cmd.TargetDir, cmd.Args.Path, cmd.ProjectDir)
+			}
+		})
+	}
+}
 
 func TestDebugSessionRequiresMatchingRequest(t *testing.T) {
 	for _, tt := range []struct {

@@ -628,6 +628,36 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 	}
 }
 
+func TestRebindReleasesSuspendedScript(t *testing.T) {
+	var out bytes.Buffer
+	s := session{write: recordMessages(&out)}
+	client := debugtest.NewDAPClient(t, nil, &out)
+	lines := executableLines{"Game.spx": {7}}
+	stop := spxdebug.Stop{Reason: "breakpoint", Frames: []spxdebug.Frame{{
+		Source: "Game.spx", Line: 7, Variables: []spxdebug.Variable{{Name: "count", Value: "1"}},
+	}}}
+	s.handleEngineEvent(lines)
+	s.handleEngineEvent(stop)
+	_ = client.ReadSuccess().(*dap.StoppedEvent)
+	frame := s.stopped.frames[0].Id
+	ref := s.stopped.scopes(frame).Scopes[0].VariablesReference
+
+	// BuildFS can replace the program without a DAP restart or a line change.
+	s.handleEngineEvent(lines)
+	if s.stopped != nil {
+		t.Fatal("a rebuilt program retained the previous stop")
+	}
+	if got := client.ReadSuccess().(*dap.ContinuedEvent).Body; got.ThreadId != scriptThreadID || !got.AllThreadsContinued {
+		t.Fatalf("continued after rebind: %+v", got)
+	}
+	s.handleEngineEvent(lines) // A running script needs no additional continued event.
+	s.handleEngineEvent(stop)
+	_ = client.ReadSuccess().(*dap.StoppedEvent)
+	if len(s.stopped.scopes(frame).Scopes) != 0 || len(s.stopped.variables(dap.VariablesArguments{VariablesReference: ref}).Variables) != 0 {
+		t.Fatal("the new stop reused handles from the old program")
+	}
+}
+
 func TestInspectSuspendedCalls(t *testing.T) {
 	s := session{}
 	values := []spxdebug.Variable{{Name: "id", Value: "99"}}

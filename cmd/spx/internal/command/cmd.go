@@ -126,8 +126,14 @@ func (cmd *CmdTool) executeRunNative() error {
 
 // resolveProjectPaths resolves the real source root and generated project path
 // without changing the process working directory.
-func (cmd *CmdTool) resolveProjectPaths(sourceDir, dstRelDir string) error {
-	targetDir, err := resolveDirectory(sourceDir)
+func (cmd *CmdTool) resolveProjectPaths(sourceDir, dstRelDir string, debug bool) error {
+	// Preserve the CLI's historical cleanup of ".." before resolving links.
+	// The debugger follows links first to match the adapter's breakpoint paths.
+	resolve := fileutil.CanonicalPath
+	if debug {
+		resolve = resolveDebugDirectory
+	}
+	targetDir, err := resolve(sourceDir)
 	if err != nil {
 		return fmt.Errorf("failed to resolve target directory: %w", err)
 	}
@@ -137,7 +143,7 @@ func (cmd *CmdTool) resolveProjectPaths(sourceDir, dstRelDir string) error {
 	return nil
 }
 
-func resolveDirectory(dir string) (string, error) {
+func resolveDebugDirectory(dir string) (string, error) {
 	absolute, err := fileutil.AbsFrom("", dir)
 	if err != nil {
 		return "", err
