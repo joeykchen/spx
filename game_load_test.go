@@ -688,9 +688,9 @@ func TestPrepareProjectReadsTilemapOnceAndKeepsDecoratorOptional(t *testing.T) {
 		missing   bool
 	}{
 		{"legacy", "map.json", map[string]string{"map.json": `{}`}, []string{"map.json"}, false, false},
-		{"new", "map", map[string]string{"map/tilemap.json": `{}`, "map/decorator.json": `{}`}, []string{"map/tilemap.json", "map/decorator.json"}, false, false},
-		{"missing decorator", "map", map[string]string{"map/tilemap.json": `{}`}, []string{"map/tilemap.json", "map/decorator.json"}, true, true},
-		{"invalid decorator", "map", map[string]string{"map/tilemap.json": `{}`, "map/decorator.json": `{`}, []string{"map/tilemap.json", "map/decorator.json"}, true, false},
+		{"new", "map", map[string]string{"map/tilemap.json": `{"layers":[]}`, "map/decorator.json": `{}`}, []string{"map/tilemap.json", "map/decorator.json"}, false, false},
+		{"missing decorator", "map", map[string]string{"map/tilemap.json": `{"layers":[]}`}, []string{"map/tilemap.json", "map/decorator.json"}, true, true},
+		{"invalid decorator", "map", map[string]string{"map/tilemap.json": `{"layers":[]}`, "map/decorator.json": `{`}, []string{"map/tilemap.json", "map/decorator.json"}, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			game := &projectTestGame{}

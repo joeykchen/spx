@@ -18,6 +18,7 @@ package tilemap
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"path"
 	"strings"
@@ -56,9 +57,13 @@ func Load(fs spxfs.Dir, mapPath string) (LoadResult, error) {
 
 	if configPath := ConfigPath(mapPath); configPath != mapPath {
 		decoratorPath := path.Join(mapPath, "decorator.json")
-		var tilemapJSON json.RawMessage
+		// Match SpxTileMapData::parse_from_file without decoding the tile payloads.
+		var tilemapJSON map[string]json.RawMessage
 		if err := coreproject.LoadJSON(&tilemapJSON, fs, configPath); err != nil {
 			return LoadResult{}, err
+		}
+		if len(tilemapJSON) == 0 {
+			return LoadResult{}, fmt.Errorf("%s: expected a non-empty tilemap object", configPath)
 		}
 		decoratorData, decoratorErr := loadDecoratorJSON(fs, decoratorPath)
 		return LoadResult{
