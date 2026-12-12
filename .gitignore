@@ -16,6 +16,7 @@ __pycache__/
 
 # Builds
 /go.work
+/go.work.sum
 xgo_autogen*.go
 *.exe
 *.exe~
