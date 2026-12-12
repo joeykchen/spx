@@ -1,18 +1,14 @@
 package util
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestCommandHelperProcess(t *testing.T) {
@@ -106,26 +102,17 @@ func TestCommandExecutionAndFailures(t *testing.T) {
 	}
 }
 
-func TestRunCommandFailureExits(t *testing.T) {
-	if os.Getenv("SPX_UTIL_TEST_FATAL") == "1" {
-		RunCommand(nil, "", os.Getenv("SPX_UTIL_TEST_MISSING"))
-		t.Fatal("failed command returned instead of exiting")
+func TestRunCommandReturnsErrors(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(t.TempDir(), "missing-command")
+	err := RunCommandInDir(dir, missing)
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), fmt.Sprintf("%q", missing)) || !strings.Contains(err.Error(), fmt.Sprintf("%q", dir)) {
+		t.Fatalf("missing command error = %v, want name, directory and original cause", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRunCommandFailureExits$")
-	command.Env = append(os.Environ(), "SPX_UTIL_TEST_FATAL=1", "SPX_UTIL_TEST_MISSING="+filepath.Join(t.TempDir(), "missing-command"))
-	if dir := flag.Lookup("test.gocoverdir"); dir != nil && dir.Value.String() != "" {
-		command.Args = append(command.Args, "-test.gocoverdir="+dir.Value.String())
-		command.Env = append(command.Env, "GOCOVERDIR="+dir.Value.String())
-	}
-	var stdout, stderr bytes.Buffer
-	command.Stdout, command.Stderr = &stdout, &stderr
+
+	err = RunCommand([]string{"SPX_UTIL_TEST_HELPER=fail"}, "", os.Args[0], "-test.run=^TestCommandHelperProcess$")
 	var exit *exec.ExitError
-	if err := command.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		t.Fatalf("failed command exit = %v, stderr=%s", err, &stderr)
-	}
-	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "missing-command failed:") || !strings.Contains(stderr.String(), "[ERROR] [SPX]") {
-		t.Fatalf("failed command output: stdout=%q stderr=%q", &stdout, &stderr)
+	if !errors.As(err, &exit) || exit.ExitCode() != 7 || !strings.Contains(err.Error(), fmt.Sprintf("%q", os.Args[0])) {
+		t.Fatalf("failed command error = %v, want executable and exit 7", err)
 	}
 }

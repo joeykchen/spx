@@ -17,10 +17,9 @@
 package util
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
-
-	"github.com/goplus/spx/v4/cmd/spx/internal/logutil"
 )
 
 type CommandOptions struct {
@@ -28,15 +27,18 @@ type CommandOptions struct {
 	Dir string
 }
 
-// RunCommandInDir runs a command in dir and exits the process on failure.
+// RunCommandInDir runs a command in dir and returns any failure.
 func RunCommandInDir(dir string, name string, args ...string) error {
 	return RunCommand(nil, dir, name, args...)
 }
 
-// RunCommand runs a command and terminates the process if it fails.
+// RunCommand runs a command and adds execution context to errors.
 func RunCommand(envVars []string, dir string, name string, args ...string) error {
 	if err := ExecCommand(CommandOptions{Env: envVars, Dir: dir}, name, args...); err != nil {
-		logutil.Fatalf("command %s failed: %v", name, err)
+		if dir == "" {
+			return fmt.Errorf("command %q failed: %w", name, err)
+		}
+		return fmt.Errorf("command %q in %q failed: %w", name, dir, err)
 	}
 	return nil
 }

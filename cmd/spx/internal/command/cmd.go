@@ -105,17 +105,27 @@ func (cmd *CmdTool) handleInterpretedRunCommand() error {
 	return cmd.RunInterpreted(args...)
 }
 
+// Native Godot processes load Go extensions and need the signal handler
+// workaround from goplus/spx#619. The last GODEBUG setting takes precedence.
+func nativeEngineEnv() []string {
+	debug := os.Getenv("GODEBUG")
+	if debug != "" {
+		debug += ","
+	}
+	return []string{"GODEBUG=" + debug + "asyncpreemptoff=1"}
+}
+
 // executeEditor runs the editor command.
 func (cmd *CmdTool) executeEditor() error {
 	args := cmd.engineArgs(cmd.ProjectDir)
 	args = append(args, "-e")
-	return util.RunCommandInDir(cmd.ProjectDir, cmd.CmdPath, args...)
+	return util.RunCommand(nativeEngineEnv(), cmd.ProjectDir, cmd.CmdPath, args...)
 }
 
 // executeRune runs the rune command.
 func (cmd *CmdTool) executeRune() error {
 	args := cmd.checkMovieArgs(cmd.ProjectDir)
-	return util.RunCommandInDir(cmd.ProjectDir, cmd.CmdPath, args...)
+	return util.RunCommand(nativeEngineEnv(), cmd.ProjectDir, cmd.CmdPath, args...)
 }
 
 // executeRunNative runs the native desktop runtime command.

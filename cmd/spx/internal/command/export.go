@@ -32,6 +32,7 @@ func (cmd *CmdTool) ExportBuild(platform string) error {
 	logInfof("Starting export: platform=%s, project=%s", platform, cmd.ProjectDir)
 	os.MkdirAll(filepath.Join(cmd.ProjectDir, ".builds", strings.ToLower(platform)), 0o755)
 	execCmd := exec.Command(cmd.CmdPath, "--headless", "--quit", "--path", cmd.ProjectDir, "--export-debug", platform)
+	execCmd.Env = append(execCmd.Environ(), nativeEngineEnv()...)
 	err := execCmd.Run()
 	if err != nil {
 		logWarnf("Export failed for platform=%s: %v", platform, err)
@@ -50,7 +51,7 @@ func (cmd *CmdTool) Export() error {
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return fmt.Errorf("failed to create export directory: %w", err)
 	}
-	return util.RunCommandInDir(cmd.ProjectDir, cmd.CmdPath, "--headless", "--quit", "--path", cmd.ProjectDir, "--export-debug", platformName, targetPath)
+	return util.RunCommand(nativeEngineEnv(), cmd.ProjectDir, cmd.CmdPath, "--headless", "--quit", "--path", cmd.ProjectDir, "--export-debug", platformName, targetPath)
 }
 
 // setupResourceEnv prepares the resource template without generating a Go project.

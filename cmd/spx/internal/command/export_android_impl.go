@@ -76,7 +76,7 @@ func (cmd *CmdTool) executeExportApk() error {
 	cmd.importMobileProjectResources()
 
 	logInfof("Exporting Godot project to APK")
-	if err := util.ExecCommand(util.CommandOptions{}, cmd.CmdPath,
+	if err := util.ExecCommand(util.CommandOptions{Env: nativeEngineEnv()}, cmd.CmdPath,
 		"--headless", "--path", cmd.ProjectDir, "--export-debug", "Android", apkPath,
 	); err != nil {
 		return fmt.Errorf("failed to export APK: %w", err)

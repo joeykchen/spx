@@ -102,7 +102,7 @@ func pathWithin(name, root string) bool {
 func (cmd *CmdTool) importMobileProjectResources() {
 	logInfof("Importing project resources")
 	if err := util.ExecCommand(
-		util.CommandOptions{},
+		util.CommandOptions{Env: nativeEngineEnv()},
 		cmd.CmdPath, "--headless", "--path", cmd.ProjectDir, "--editor", "--quit",
 	); err != nil {
 		logWarnf("Project import failed: %v", err)

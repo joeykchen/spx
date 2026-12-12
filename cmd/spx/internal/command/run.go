@@ -84,6 +84,9 @@ func (cmd *CmdTool) runInterpretedEngine(runtimePath, bridgePath, engineKind str
 	if err != nil {
 		return err
 	}
+	if engineKind == "native" {
+		engineCmd.Env = append(engineCmd.Env, nativeEngineEnv()...)
+	}
 	if err := engineCmd.Run(); err != nil {
 		return fmt.Errorf("%s Engine failed: %w", engineKind, err)
 	}

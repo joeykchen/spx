@@ -235,7 +235,7 @@ func (cmd *CmdTool) exportIos(output iosExportOutput, exportProjectOnly bool) er
 		cmd.CmdPath, cmd.ProjectDir, iosExportPresetName, output.ipaPath)
 
 	if err := util.ExecCommand(
-		util.CommandOptions{},
+		util.CommandOptions{Env: nativeEngineEnv()},
 		cmd.CmdPath, "--headless", "--path", cmd.ProjectDir, "--export-debug", iosExportPresetName, output.ipaPath,
 	); err != nil {
 		return fmt.Errorf("failed to export iOS build: %w", err)
