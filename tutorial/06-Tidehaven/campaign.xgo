@@ -1,0 +1,128 @@
+// State shared by the nautical chart, the departure panel and the game.
+const (
+	chart  = 4
+	brief  = 5
+	ending = 6
+
+	bay    = 0
+	shoals = 1
+	ruins  = 2
+	fjord  = 3
+	cape   = 4
+
+	captain = 0
+	cook    = 1
+	builder = 2
+)
+
+var portX = []float64{152, 378, 640, 888, 1110}
+var portY = []float64{288, 451, 283, 450, 286}
+
+func (g *Game) unlocked(i int) bool {
+	return i >= 0 && i < len(g.logbook.Stars) && (i == 0 || g.logbook.Stars[i-1] > 0)
+}
+
+func (g *Game) saveLog() {
+	if g.saveFile == "" || g.saveFailed {
+		return
+	}
+	g.logbook.Muted = g.muted
+	if !writeProfile(g.saveFile, g.logbook) {
+		g.saveFailed = true
+	}
+}
+
+func (g *Game) openChart() {
+	g.mode = chart
+	g.lockedTime = 0
+	g.choice = 0
+	g.noticeUntil = 0
+	g.selected = g.logbook.Recent
+	g.soundCue("chart")
+}
+
+func (g *Game) inspectPort(index int) {
+	if !g.unlocked(index) {
+		g.soundCue("error")
+		g.lockedTime = 1.8
+		return
+	}
+	g.selected = index
+	g.lockedTime = 0
+	g.mode = brief
+	g.soundCue("click")
+}
+
+func (g *Game) startLevel(index, perk int) {
+	g.resetVoyage(index, perk)
+	g.selected = index
+	g.logbook.Recent = index
+	g.saveLog()
+	g.soundCue("sail")
+}
+
+func (g *Game) winLevel() {
+	if g.mode != playing || g.escorting {
+		return
+	}
+	g.mode = won
+	g.choice = 0
+	g.route = nil
+	g.inVoyage = false
+	g.medals = 1
+	if g.hull >= 70 {
+		g.medals++
+	}
+	if g.day <= voyages[g.chapter].starDay {
+		g.medals++
+	}
+	if g.medals > g.logbook.Stars[g.chapter] {
+		g.logbook.Stars[g.chapter] = g.medals
+	}
+	g.logbook.Recent = g.lower(cape, g.chapter+1)
+	g.saveLog()
+	if g.chapter == cape {
+		g.soundCue("finale")
+	} else {
+		g.soundCue("win")
+	}
+}
+
+func (g *Game) checkGoal() {
+	switch g.chapter {
+	case bay:
+		if g.countBuildings(beacon) > 0 {
+			g.winLevel()
+		}
+	case shoals:
+		if g.countBuildings(farm) > 0 && g.shipsAided >= 5 {
+			g.winLevel()
+		}
+	case cape:
+		if g.day >= 4 && g.countBuildings(beacon) > 0 {
+			g.winLevel()
+		}
+	}
+}
+
+func (g *Game) advanceChapter() {
+	if g.chapter < cape {
+		g.inspectPort(g.chapter + 1)
+	} else {
+		g.mode = ending
+		g.soundCue("chart")
+	}
+}
+
+func (g *Game) continueVoyage() {
+	if g.mode == won || g.mode == ending {
+		g.inVoyage = true
+		g.shipsAided = 0
+		g.escorting = true
+		g.cargo[rescueStop], g.cargo[islandStop] = relief, market
+		g.readyAt[rescueStop] = 0
+		g.toast("guard")
+	}
+	g.mode = playing
+	g.soundCue("click")
+}

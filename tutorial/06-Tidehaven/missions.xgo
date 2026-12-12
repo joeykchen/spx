@@ -1,0 +1,128 @@
+const (
+	chest     = 8
+	arch      = 9
+	ice       = 10
+	cabin     = 11
+	buoy      = 12
+	supplies  = 13
+	runeOne   = 14
+	runeTwo   = 15
+	runeThree = 16
+	fire      = 17
+	radar     = 7
+	wall      = 8
+)
+
+func (g *Game) missionLanding(i, kind int) {
+	switch kind {
+	case chest:
+		g.recovered++
+		g.gain = "gem"
+		g.soundCue("relic")
+	case ice:
+		g.crew++
+		g.gain = "crew"
+		g.soundCue("ice")
+	case buoy:
+		g.recovered++
+		g.gain = "buoy"
+		g.soundCue("fortify")
+	case supplies:
+		g.timber = g.lower(99, g.timber+4)
+		g.metal = g.lower(99, g.metal+2)
+		g.food = g.lower(99, g.food+4)
+		g.gain = "bonus"
+		g.soundCue("relic")
+	case arch:
+		g.recovered = 4
+		g.gain = "awaken"
+		g.cargo[islandStop] = market
+		// Clear old orders before replacing destinations with the three seals.
+		g.route = nil
+		stops := []int{1, 6, 10}
+		for j, stop := range stops {
+			g.cargo[stop] = runeOne + (j+g.sealOffset)%3
+			g.readyAt[stop] = 0
+		}
+		g.soundCue("relic")
+		g.readyAt[i] = 0
+		return
+	case runeOne, runeTwo, runeThree:
+		g.gain = "seal"
+		g.recovered++
+		if g.recovered == 7 {
+			g.winLevel()
+			return
+		}
+		g.soundCue("relic")
+	case cabin:
+		g.cargo[i] = fire
+		g.readyAt[i] = 0
+		g.nextFire = g.elapsed + 9
+		g.gain = "warm"
+		g.soundCue("fortify")
+		return
+	}
+	// Special destinations can only be claimed once. Salvage drifts in later.
+	g.cargo[i] = 1 + i%3
+}
+
+func (g *Game) missionObjective() string {
+	switch g.chapter {
+	case shoals:
+		if g.countBuildings(farm) == 0 {
+			return "sow"
+		}
+		return []string{"convoy0", "convoy1", "convoy2", "convoy3", "convoy4"}[g.lower(4, g.shipsAided)]
+	case ruins:
+		if g.recovered >= 4 {
+			return []string{"runeWood", "runeFood", "runeMetal"}[g.lower(2, g.recovered-4)]
+		}
+		if g.recovered == 3 {
+			return "openGate"
+		}
+		if g.countBuildings(radar) == 0 {
+			return "scan"
+		}
+		return []string{"dive0", "dive1", "dive2"}[g.recovered]
+	case fjord:
+		if g.nextFire > 0 {
+			return []string{"heat0", "heat1", "heat2"}[g.lower(2, g.recovered)]
+		}
+		if g.capacity() < 6 {
+			return "beds"
+		}
+		if g.crew == 6 {
+			return "camp"
+		}
+		return []string{"thaw0", "thaw1", "thaw2"}[g.crew-3]
+	case cape:
+		if g.recovered < 3 {
+			return []string{"buoy0", "buoy1", "buoy2"}[g.recovered]
+		}
+		if g.countBuildings(beacon) == 0 {
+			return "raise"
+		}
+		return []string{"defend0", "defend1", "defend2"}[g.lower(2, g.day-1)]
+	}
+	return ""
+}
+
+func (g *Game) fuelCamp() {
+	if g.nextFire == 0 || g.elapsed < g.nextFire {
+		return
+	}
+	g.nextFire += 9
+	if g.timber < 4 {
+		g.reject("noFuel")
+		return
+	}
+	g.timber -= 4
+	g.recovered++
+	if g.recovered == 3 {
+		g.winLevel()
+	} else {
+		g.toast("fuel")
+		g.soundCue("fortify")
+	}
+}

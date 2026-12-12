@@ -1,0 +1,22 @@
+{
+  "costumes": [
+    {
+      "name": "on",
+      "path": "on.png",
+      "x": 18,
+      "y": 18
+    },
+    {
+      "name": "off",
+      "path": "off.png",
+      "x": 18,
+      "y": 18
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": true,
+  "x": 480,
+  "y": 309
+}

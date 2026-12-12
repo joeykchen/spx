@@ -1,0 +1,81 @@
+// Each chapter starts from a fresh copy. The catalog must never hold live
+// cargo, construction or ship state from a previous attempt.
+type VoyagePlan struct {
+	timber, metal, food, crew      int
+	period, firstHit, step, maxHit int
+	starDay                        int
+	plots                          [6]int
+	stops                          [12]int
+}
+
+var voyages = [...]VoyagePlan{
+	bay: {
+		timber: 12, metal: 4, food: 14, crew: 2,
+		period: dayLength, firstHit: 20, step: 5, maxHit: 45, starDay: 3,
+		plots: [6]int{4: pier},
+		stops: [12]int{wood, rations, parts, 0, wood, parts, survivor, wood, rations, parts, wood, wreck},
+	},
+	shoals: {
+		timber: 16, metal: 6, food: 18, crew: 3,
+		period: 30, firstHit: 20, step: 5, maxHit: 45, starDay: 3,
+		plots: [6]int{4: pier},
+		stops: [12]int{wood, rations, parts, 0, wood, parts, relief, wood, rations, parts, wood, market},
+	},
+	ruins: {
+		timber: 12, metal: 7, food: 18, crew: 3,
+		period: 27, firstHit: 20, step: 5, maxHit: 45, starDay: 3,
+		plots: [6]int{0: mill, 4: pier},
+		stops: [12]int{chest, rations, parts, 0, wood, chest, parts, wood, rations, chest, parts, arch},
+	},
+	fjord: {
+		timber: 16, metal: 6, food: 16, crew: 3,
+		period: 24, firstHit: 30, step: 5, maxHit: 55, starDay: 3,
+		plots: [6]int{0: mill, 4: pier},
+		stops: [12]int{ice, rations, parts, 0, wood, ice, parts, wood, rations, ice, parts, cabin},
+	},
+	cape: {
+		timber: 24, metal: 10, food: 24, crew: 6,
+		period: 20, firstHit: 35, step: 10, maxHit: 60, starDay: 4,
+		plots: [6]int{0: mill, 4: pier, 5: lodge},
+		stops: [12]int{buoy, rations, parts, 0, wood, buoy, parts, wood, rations, buoy, parts, market},
+	},
+}
+
+func (g *Game) resetHarbor() {
+	g.resetVoyage(bay, -1)
+}
+
+func (g *Game) resetVoyage(index, perk int) {
+	plan := voyages[index]
+	g.chapter, g.perk, g.recovered, g.medals = index, perk, 0, 0
+	g.period, g.stormIn = plan.period, plan.period
+	g.inVoyage, g.mode, g.started = true, playing, false
+	g.escorting, g.shipsAided, g.hasLens = false, 0, false
+	g.nextFire, g.sealOffset, g.collected = 0, 0, 0
+	if index == ruins {
+		g.sealOffset = g.randomSeal()
+	}
+	g.elapsed, g.clockTime, g.day, g.nextMeal = 0, 0, 1, 9
+	g.timber, g.metal, g.food, g.crew, g.hull = plan.timber, plan.metal, plan.food, plan.crew, 100
+	g.buildings = append([]int{}, plan.plots[:]...)
+	g.cargo = append([]int{}, plan.stops[:]...)
+	g.readyAt = [12]float64{}
+	for i := range g.builtAt {
+		g.builtAt[i] = -1
+	}
+	g.route = nil
+	g.boatPos, g.boatDir = 3, -1
+	g.choice, g.hoverCard, g.hoverPlot, g.hoverStop = 0, 0, -1, -1
+	g.notice, g.gain = "", ""
+	g.noticeUntil, g.gainStart = 0, -1
+}
+
+func (g *Game) stormDamage() int {
+	plan := voyages[g.chapter]
+	hit := g.lower(plan.maxHit, plan.firstHit+plan.step*(g.day-1))
+	hit -= 15 * g.countBuildings(wall)
+	if g.perk == builder {
+		hit -= 5
+	}
+	return hit
+}

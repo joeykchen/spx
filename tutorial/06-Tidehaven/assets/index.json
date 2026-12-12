@@ -1,0 +1,60 @@
+{
+  "backdrops": [
+    {
+      "name": "lagoon",
+      "path": "lagoon.png"
+    },
+    {
+      "name": "harvest",
+      "path": "harvest.png"
+    },
+    {
+      "name": "mist",
+      "path": "mist.png"
+    },
+    {
+      "name": "glacier",
+      "path": "glacier.png"
+    },
+    {
+      "name": "aurora",
+      "path": "aurora.png"
+    }
+  ],
+  "map": {
+    "height": 720,
+    "width": 1280
+  },
+  "run": {
+    "height": 720,
+    "title": "潮汐港 · Tidehaven",
+    "width": 1280
+  },
+  "zorder": [
+    "Shimmer",
+    "Bridge",
+    "Dock",
+    "Launch",
+    "Drift",
+    "Marker",
+    "Gain",
+    "Rain",
+    "Hud",
+    "Audio",
+    "Quest",
+    "Digit",
+    "Gauge",
+    "Compass",
+    "Card",
+    "Hint",
+    "MapArt",
+    "Dialog",
+    "Port",
+    "BeaconPin",
+    "Proceed",
+    "Resume",
+    "Badge",
+    "Status",
+    "Record"
+  ]
+}

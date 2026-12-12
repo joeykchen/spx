@@ -1,0 +1,28 @@
+{
+  "costumes": [
+    {
+      "name": "choice",
+      "path": "choice.png",
+      "x": 96,
+      "y": 71
+    },
+    {
+      "name": "earned",
+      "path": "earned.png",
+      "x": 25,
+      "y": 25
+    },
+    {
+      "name": "miss",
+      "path": "miss.png",
+      "x": 25,
+      "y": 25
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

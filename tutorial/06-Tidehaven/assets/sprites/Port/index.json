@@ -1,0 +1,160 @@
+{
+  "costumes": [
+    {
+      "name": "port0_0",
+      "path": "port0_0.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port0_1",
+      "path": "port0_1.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port0_2",
+      "path": "port0_2.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port0_3",
+      "path": "port0_3.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port0_4",
+      "path": "port0_4.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port1_0",
+      "path": "port1_0.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port1_1",
+      "path": "port1_1.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port1_2",
+      "path": "port1_2.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port1_3",
+      "path": "port1_3.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port1_4",
+      "path": "port1_4.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port2_0",
+      "path": "port2_0.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port2_1",
+      "path": "port2_1.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port2_2",
+      "path": "port2_2.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port2_3",
+      "path": "port2_3.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port2_4",
+      "path": "port2_4.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port3_0",
+      "path": "port3_0.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port3_1",
+      "path": "port3_1.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port3_2",
+      "path": "port3_2.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port3_3",
+      "path": "port3_3.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port3_4",
+      "path": "port3_4.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port4_0",
+      "path": "port4_0.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port4_1",
+      "path": "port4_1.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port4_2",
+      "path": "port4_2.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port4_3",
+      "path": "port4_3.png",
+      "x": 105,
+      "y": 42
+    },
+    {
+      "name": "port4_4",
+      "path": "port4_4.png",
+      "x": 105,
+      "y": 42
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

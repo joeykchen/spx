@@ -1,0 +1,62 @@
+var (
+	buildingNames = ["", "pier", "farm", "mill", "lodge", "beacon", "repair", "radar", "wall"]
+	cargoNames    = ["", "wood", "parts", "food", "sos", "wreck", "supplied", "market", "chest", "arch", "ice", "cabin", "buoy", "supplies", "runeWood", "runeFood", "runeMetal", "heating"]
+)
+
+func buildingTip(kind int) string {
+	if kind == beacon {
+		if countBuildings(beacon) > 0 {
+			return "lit"
+		}
+		if chapter == cape {
+			return "finalTower"
+		}
+		if chapter != bay {
+			return "noBeacon"
+		}
+	}
+	return buildingNames[kind]
+}
+
+func updateTip() {
+	x, y := 640.0, 585.0
+	tip := ""
+	switch {
+	case clockTime < noticeUntil:
+		tip = notice
+	case choice > 0:
+		tip = "place"
+	case hoverCard > 0:
+		tip = buildingTip(hoverCard)
+		x = cardCenter(hoverCard)
+		if x < 230 {
+			x = 230
+		}
+		if x > 1050 {
+			x = 1050
+		}
+	case hoverStop >= 0:
+		tip = cargoNames[cargo[hoverStop]]
+		if cargo[hoverStop] == relief && escorting {
+			tip = "helpShip"
+		}
+		if cargo[hoverStop] == chest && countBuildings(radar) == 0 {
+			tip = "needRadar"
+		}
+		if orderOf(hoverStop) > 0 {
+			tip = "cancel"
+		}
+		if cargo[hoverStop] == wreck && hasLens {
+			tip = "searched"
+		}
+	case hoverPlot >= 0:
+		tip = buildingTip(buildings[hoverPlot])
+	}
+	if tip == "" {
+		hide
+		return
+	}
+	useArt this, tip
+	setXYpos x-640, 360-y
+	show
+}

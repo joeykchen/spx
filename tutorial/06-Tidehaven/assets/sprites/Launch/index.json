@@ -1,0 +1,16 @@
+{
+  "costumes": [
+    {
+      "name": "boat",
+      "path": "boat.png",
+      "x": 70,
+      "y": 54
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "left-right",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

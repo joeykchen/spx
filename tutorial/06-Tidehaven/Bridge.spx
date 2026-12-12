@@ -1,0 +1,13 @@
+onCloned data => {
+	i := data.(int)
+	setCostume i
+	setXYpos (plotX[i]-640)/2, 360-(387+plotY[i])/2
+	for {
+		if buildings[i] != 0 || (choice > 0 && hoverPlot == i) {
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

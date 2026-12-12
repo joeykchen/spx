@@ -1,0 +1,15 @@
+onCloned data => {
+	kind := data.(int)
+	setXpos cardCenter(kind)-640
+	show
+	for {
+		if choice == kind || hoverCard == kind {
+			useFrame this, (kind-1)*2+1
+			setYpos -285
+		} else {
+			useFrame this, (kind-1)*2
+			setYpos -293
+		}
+		waitNextFrame
+	}
+}

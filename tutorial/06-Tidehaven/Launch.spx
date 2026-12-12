@@ -1,0 +1,32 @@
+import "math"
+
+// The boat moors a little outside each buoy, keeping its next pickup visible.
+func drawBoat() {
+	a := boatPos * math.Pi / 6
+	if math.Sin(a)*boatDir > 0 {
+		if heading != Left {
+			setHeading Left
+		}
+	} else {
+		if heading != Right {
+			setHeading Right
+		}
+	}
+	if boatPos == 3 && len(route) == 0 {
+		if size != 1 {
+			setSize 1
+		}
+		setXYpos 0, -182+2*math.Sin(clockTime*3)
+	} else {
+		if size != 0.8 {
+			setSize 0.8
+		}
+		// Sail around the shoal at the island and leave room for a fresh
+		// bundle beside the boat at the northern and southern stops.
+		x := 574 * math.Cos(a)
+		x += 68 * math.Max(0, 1-math.Abs(boatPos-islandStop))
+		x -= 77 * math.Pow(math.Sin(a), 6)
+		setXYpos x, 7-209*math.Sin(a)+2*math.Sin(clockTime*3)
+	}
+	show
+}

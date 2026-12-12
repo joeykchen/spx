@@ -1,0 +1,62 @@
+import "math"
+import "strconv"
+
+func markerFor(i int) string {
+	if order := orderOf(i); order > 0 {
+		return "pin" + strconv.Itoa(order)
+	}
+	switch cargo[i] {
+	case survivor:
+		return "help"
+	case relief:
+		if escorting {
+			return "help"
+		}
+		return "convoy"
+	case market:
+		return "market"
+	case wreck:
+		if hasLens {
+			return "over"
+		}
+		return "island"
+	case arch:
+		return "gate"
+	case cabin:
+		return "cabin"
+	case fire:
+		return "litFire"
+	case supplies:
+		return "bonus"
+	}
+	return ""
+}
+
+onCloned data => {
+	i := data.(int)
+	x, y := stopPosition(float64(i))
+	for {
+		name := ""
+		dy := markerHeight(i) + 3*math.Sin(clockTime*3)
+		if available(i) {
+			name = markerFor(i)
+			if cargo[i] == fire && orderOf(i) == 0 {
+				dy = 78
+			}
+		} else if i == rescueStop && waitingForSOS() {
+			name = "soon"
+			if chapter == shoals {
+				name = "convoySoon"
+			}
+			dy = 66
+		}
+		if name != "" {
+			useArt this, name
+			setXYpos x-640, 360-y+dy
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

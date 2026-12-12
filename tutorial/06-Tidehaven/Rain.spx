@@ -1,0 +1,15 @@
+func updateWeather() {
+	if stormIn <= 5 || (day > 1 && stormIn == period) {
+		if chapter == fjord {
+			useArt this, "snow"
+		} else {
+			useArt this, "shower"
+		}
+		show
+		setGraphicEffect GhostEffect, float64(stormIn%period)*13
+		d := float64(int(clockTime*200) % 62)
+		setXYpos d/2-16, 31-d
+	} else {
+		hide
+	}
+}

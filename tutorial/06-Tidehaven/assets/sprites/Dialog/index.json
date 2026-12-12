@@ -1,0 +1,130 @@
+{
+  "costumes": [
+    {
+      "name": "chart",
+      "path": "chart.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "brief0",
+      "path": "brief0.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "guide0",
+      "path": "guide0.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "watch0",
+      "path": "watch0.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "win0",
+      "path": "win0.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "brief1",
+      "path": "brief1.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "guide1",
+      "path": "guide1.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "win1",
+      "path": "win1.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "brief2",
+      "path": "brief2.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "guide2",
+      "path": "guide2.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "win2",
+      "path": "win2.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "brief3",
+      "path": "brief3.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "guide3",
+      "path": "guide3.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "win3",
+      "path": "win3.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "brief4",
+      "path": "brief4.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "guide4",
+      "path": "guide4.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "watch4",
+      "path": "watch4.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "win4",
+      "path": "win4.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "lost",
+      "path": "lost.png",
+      "x": 640,
+      "y": 360
+    },
+    {
+      "name": "ending",
+      "path": "ending.png",
+      "x": 640,
+      "y": 360
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

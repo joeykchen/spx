@@ -1,0 +1,70 @@
+{
+  "costumes": [
+    {
+      "name": "n0",
+      "path": "n0.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n1",
+      "path": "n1.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n2",
+      "path": "n2.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n3",
+      "path": "n3.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n4",
+      "path": "n4.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n5",
+      "path": "n5.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n6",
+      "path": "n6.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n7",
+      "path": "n7.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n8",
+      "path": "n8.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n9",
+      "path": "n9.png",
+      "x": 9,
+      "y": 15
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

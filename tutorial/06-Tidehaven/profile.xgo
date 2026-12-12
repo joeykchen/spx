@@ -1,0 +1,121 @@
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// CaptainLog persists campaign milestones between voyages.
+type CaptainLog struct {
+	Version int
+	Stars   [5]int
+	BestAid int
+	Muted   bool
+	Recent  int
+}
+
+func profilePath() string {
+	dir := os.Getenv("TIDEHAVEN_SAVE_DIR")
+	if dir == "" {
+		root, err := os.UserConfigDir()
+		if err != nil || root == "" {
+			return ""
+		}
+		dir = filepath.Join(root, "Tidehaven")
+	}
+	return filepath.Join(dir, "profile.json")
+}
+
+func validProfile(entry CaptainLog) bool {
+	if entry.Version != 1 || entry.BestAid < 0 || entry.BestAid > 99 ||
+		entry.Recent < 0 || entry.Recent >= len(entry.Stars) {
+		return false
+	}
+	// Only a completed chapter unlocks its successor.
+	completed := 0
+	for i, stars := range entry.Stars {
+		if stars < 0 || stars > 3 {
+			return false
+		}
+		if stars > 0 {
+			if i != completed {
+				return false
+			}
+			completed++
+		}
+	}
+	return entry.Recent <= completed
+}
+
+func readProfile(path string) (CaptainLog, bool) {
+	blank := CaptainLog{Version: 1}
+	if path == "" {
+		return blank, false
+	}
+	const limit = 4096
+	stat, err := os.Lstat(path)
+	if err != nil {
+		return blank, os.IsNotExist(err)
+	}
+	if !stat.Mode().IsRegular() || stat.Size() > limit {
+		return blank, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > limit {
+		return blank, false
+	}
+	// JSON arrays silently pad or truncate when decoded into a fixed array.
+	// Reject incomplete records instead of treating missing fields as zeros.
+	var raw struct {
+		Version int
+		Stars   []*int
+		BestAid *int
+		Muted   *bool
+		Recent  *int
+	}
+	if json.Unmarshal(data, &raw) != nil || len(raw.Stars) != len(blank.Stars) ||
+		raw.BestAid == nil || raw.Muted == nil || raw.Recent == nil {
+		return blank, false
+	}
+	entry := CaptainLog{Version: raw.Version, BestAid: *raw.BestAid, Muted: *raw.Muted, Recent: *raw.Recent}
+	for i, stars := range raw.Stars {
+		if stars == nil {
+			return blank, false
+		}
+		entry.Stars[i] = *stars
+	}
+	if !validProfile(entry) {
+		return blank, false
+	}
+	return entry, true
+}
+
+func writeProfile(path string, entry CaptainLog) bool {
+	if !validProfile(entry) {
+		return false
+	}
+	// A damaged profile or one from a later version must survive untouched.
+	if _, ok := readProfile(path); !ok {
+		return false
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return false
+	}
+	dir := filepath.Dir(path)
+	if os.MkdirAll(dir, 0700) != nil {
+		return false
+	}
+	tmp, err := os.CreateTemp(dir, ".profile-*")
+	if err != nil {
+		return false
+	}
+	name := tmp.Name()
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if tmp.Close() != nil || err != nil || os.Rename(name, path) != nil {
+		os.Remove(name)
+		return false
+	}
+	return true
+}

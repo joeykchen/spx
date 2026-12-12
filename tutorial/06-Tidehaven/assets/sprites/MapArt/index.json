@@ -1,0 +1,16 @@
+{
+  "costumes": [
+    {
+      "name": "islands",
+      "path": "islands.png",
+      "x": 640,
+      "y": 360
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

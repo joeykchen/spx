@@ -1,0 +1,136 @@
+{
+  "costumes": [
+    {
+      "name": "hp0",
+      "path": "hp0.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp1",
+      "path": "hp1.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp2",
+      "path": "hp2.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp3",
+      "path": "hp3.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp4",
+      "path": "hp4.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp5",
+      "path": "hp5.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp6",
+      "path": "hp6.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp7",
+      "path": "hp7.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp8",
+      "path": "hp8.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp9",
+      "path": "hp9.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp10",
+      "path": "hp10.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp11",
+      "path": "hp11.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp12",
+      "path": "hp12.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp13",
+      "path": "hp13.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp14",
+      "path": "hp14.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp15",
+      "path": "hp15.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp16",
+      "path": "hp16.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp17",
+      "path": "hp17.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp18",
+      "path": "hp18.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp19",
+      "path": "hp19.png",
+      "x": 79,
+      "y": 7
+    },
+    {
+      "name": "hp20",
+      "path": "hp20.png",
+      "x": 79,
+      "y": 7
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": true,
+  "x": 336,
+  "y": 298
+}

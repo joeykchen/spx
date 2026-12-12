@@ -1,0 +1,24 @@
+onCloned data => {
+	i := data.(int)
+	setXYpos portX[i]-640, 360-portY[i]-92
+	for {
+		if mode == chart {
+			frame := i * 5
+			if unlocked(i) {
+				frame += 1 + logbook.Stars[i]
+			}
+			useFrame this, frame
+			scale := 1.0
+			if hoverPort == i {
+				scale = 1.07
+			}
+			if size != scale {
+				setSize scale
+			}
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

@@ -1,0 +1,16 @@
+{
+  "costumes": [
+    {
+      "name": "top",
+      "path": "top.png",
+      "x": 640,
+      "y": 75
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": true,
+  "x": 0,
+  "y": 285
+}

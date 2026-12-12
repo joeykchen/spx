@@ -1,0 +1,9 @@
+func displayPerk() {
+	if perk >= 0 {
+		useFrame this, perk
+		setXYpos -499, 154
+		show
+	} else {
+		hide
+	}
+}

@@ -1,0 +1,17 @@
+onCloned data => {
+	i := data.(int)
+	setXYpos 538+float64(i)*15, 308
+	for {
+		if mode == chart {
+			n := logbook.BestAid
+			if i == 0 {
+				n /= 10
+			}
+			useFrame this, n%10
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

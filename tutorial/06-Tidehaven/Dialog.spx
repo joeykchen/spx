@@ -1,0 +1,64 @@
+import "strconv"
+import "math"
+
+func drawPage() {
+	if mode == chart || mode == brief || mode == ending {
+		MapArt.show
+	} else {
+		MapArt.hide
+	}
+	if mode == playing {
+		hide
+	} else {
+		switch mode {
+		case chart:
+			useArt this, "chart"
+		case guide:
+			page := "guide"
+			if escorting {
+				page = "watch"
+			}
+			useArt this, page+strconv.Itoa(chapter)
+		case won:
+			useArt this, "win"+strconv.Itoa(chapter)
+		case lost:
+			useArt this, "lost"
+		case brief:
+			useArt this, "brief"+strconv.Itoa(selected)
+		case ending:
+			useArt this, "ending"
+		}
+		show
+	}
+	if mode == chart {
+		focus := selected
+		if hoverPort >= 0 && unlocked(hoverPort) {
+			focus = hoverPort
+		}
+		BeaconPin.setXYpos portX[focus]-640, 465-portY[focus]+6*math.Sin(menuTime*3)
+		BeaconPin.show
+		Proceed.setXYpos 0, -296
+		useFrame Proceed, selected
+		Proceed.show
+		if inVoyage {
+			Resume.setXYpos 410, -296
+			Resume.show
+		} else {
+			Resume.hide
+		}
+		Status.setXYpos 0, -238
+		if saveFailed {
+			useArt Status, "saving"
+		} else if lockedTime > 0 {
+			useArt Status, "lock"
+		} else {
+			useArt Status, "help"
+		}
+		Status.show
+	} else {
+		BeaconPin.hide
+		Proceed.hide
+		Resume.hide
+		Status.hide
+	}
+}

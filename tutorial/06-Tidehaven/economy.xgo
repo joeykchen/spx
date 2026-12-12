@@ -1,0 +1,194 @@
+// Use the same recipe for previews, final payment, and demolition refunds.
+type Price struct {
+	wood, parts, rations int
+	shortage             string
+}
+
+var recipes = [...]Price{
+	pier:   {wood: 6, parts: 1},
+	farm:   {wood: 10, parts: 3},
+	mill:   {wood: 9, parts: 3},
+	lodge:  {wood: 8, parts: 2},
+	beacon: {wood: 20, parts: 10},
+	repair: {wood: 4, parts: 1},
+	radar:  {wood: 8, parts: 4},
+	wall:   {wood: 10, parts: 3},
+}
+
+var orders = [...]Price{
+	{rations: 6, shortage: "sendFood"},
+	{wood: 6, shortage: "sendWood"},
+	{parts: 4, shortage: "sendParts"},
+}
+
+var fares = [...]Price{
+	wreck:     {rations: 6, shortage: "needFood"},
+	market:    {rations: 8, shortage: "tradeFood"},
+	chest:     {rations: 4, parts: 2, shortage: "diveCost"},
+	arch:      {wood: 4, shortage: "gateCost"},
+	ice:       {wood: 4, parts: 2, shortage: "iceCost"},
+	cabin:     {rations: 6, shortage: "cabinCost"},
+	buoy:      {wood: 4, parts: 2, shortage: "buoyCost"},
+	runeOne:   {wood: 6, shortage: "runeWood"},
+	runeTwo:   {rations: 8, shortage: "runeFood"},
+	runeThree: {parts: 4, shortage: "runeMetal"},
+}
+
+func (g *Game) fare(kind int) Price {
+	if kind == relief {
+		return orders[g.shipsAided%len(orders)]
+	}
+	if kind >= len(fares) {
+		return Price{}
+	}
+	return fares[kind]
+}
+
+func (g *Game) canPay(p Price) bool {
+	return g.timber >= p.wood && g.metal >= p.parts && g.food >= p.rations
+}
+
+func (g *Game) pay(p Price) {
+	g.timber -= p.wood
+	g.metal -= p.parts
+	g.food -= p.rations
+}
+
+func (g *Game) countBuildings(kind int) int {
+	total := 0
+	for _, b := range g.buildings {
+		if b == kind {
+			total++
+		}
+	}
+	return total
+}
+
+func (g *Game) capacity() int {
+	return 3 + 3*g.countBuildings(lodge)
+}
+
+func (g *Game) buildError(kind int) string {
+	if kind == radar && g.countBuildings(radar) > 0 {
+		return "haveRadar"
+	}
+	if kind == wall && g.countBuildings(wall) > 0 {
+		return "haveWall"
+	}
+	if kind == beacon && g.countBuildings(beacon) > 0 {
+		return "lit"
+	}
+	if kind == repair && g.hull == 100 {
+		return "healthy"
+	}
+	if kind == lodge && g.capacity() > 3 {
+		return "enoughBeds"
+	}
+	if kind == beacon && g.chapter != bay && g.chapter != cape {
+		return "noBeacon"
+	}
+	if kind == beacon && g.chapter == cape && g.recovered < 3 {
+		return "lightBuoys"
+	}
+	if kind == beacon && g.chapter == bay && (g.crew < 6 || !g.hasLens) {
+		return "locked"
+	}
+	if !g.canPay(recipes[kind]) {
+		return "poor"
+	}
+	if kind != repair && g.countBuildings(0) == 0 {
+		return "noSpace"
+	}
+	return ""
+}
+
+func (g *Game) spend(kind int) {
+	g.pay(recipes[kind])
+	g.started = true
+	g.soundCue("build")
+}
+
+func (g *Game) choose(kind int) {
+	if g.mode != playing {
+		return
+	}
+	g.noticeUntil = 0
+	if g.choice == kind {
+		g.choice = 0
+		g.soundCue("click")
+		return
+	}
+	g.choice = 0
+	if reason := g.buildError(kind); reason != "" {
+		g.reject(reason)
+		return
+	}
+	if kind == repair {
+		g.spend(repair)
+		g.hull = g.lower(100, g.hull+30)
+		g.toast("fixed")
+		return
+	}
+	g.choice = kind
+	g.soundCue("click")
+}
+
+func (g *Game) place(i int) {
+	if g.buildings[i] != 0 {
+		g.reject("occupied")
+		return
+	}
+	// Recheck in case a queued trip spent the materials after selection.
+	if reason := g.buildError(g.choice); reason != "" {
+		g.choice = 0
+		g.reject(reason)
+		return
+	}
+	g.spend(g.choice)
+	g.buildings[i] = g.choice
+	g.builtAt[i] = g.clockTime
+	if g.choice == wall {
+		g.soundCue("fortify")
+	}
+	g.checkGoal()
+	g.choice = 0
+	g.noticeUntil = 0
+}
+
+func (g *Game) dismantle(i int) {
+	kind := g.buildings[i]
+	if kind == 0 || kind == beacon {
+		return
+	}
+	if kind == radar && len(g.route) > 3 {
+		g.reject("radarBusy")
+		return
+	}
+	if kind == lodge && g.crew > 3 {
+		g.reject("inUse")
+		return
+	}
+	g.timber = g.lower(99, g.timber+recipes[kind].wood/2)
+	g.metal = g.lower(99, g.metal+recipes[kind].parts/2)
+	g.buildings[i] = 0
+	g.toast("refund")
+	g.soundCue("build")
+}
+
+func (g *Game) settleMeal() {
+	g.nextMeal += 9
+	workshops := g.countBuildings(mill)
+	g.timber = g.lower(99, g.timber+2*workshops)
+	g.metal = g.lower(99, g.metal+workshops)
+	if g.perk == cook {
+		g.food++
+	}
+	g.food += 2*g.countBuildings(pier) + 4*g.countBuildings(farm) - g.crew
+	if g.food < 0 {
+		g.food = 0
+		g.hull -= 10
+		g.toast("hungry")
+		g.soundCue("error")
+	}
+	g.food = g.lower(g.food, 99)
+}

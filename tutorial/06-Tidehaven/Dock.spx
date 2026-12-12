@@ -1,0 +1,50 @@
+import "math"
+
+func dockFrame(kind int) int {
+	if kind >= radar {
+		return kind
+	}
+	return kind + 1
+}
+
+// The harbor itself uses the original sprite. Clones share its bobbing motion.
+onStart => {
+	setCostume "harbor"
+	show
+	for {
+		setXYpos 0, -27+1.6*math.Sin(clockTime*2)
+		waitNextFrame
+	}
+}
+
+onCloned data => {
+	i := data.(int)
+	for {
+		kind := buildings[i]
+		if kind == 0 && choice == 0 {
+			hide
+		} else {
+			scale := 1.0
+			if kind == 0 {
+				useFrame this, 0
+				scale += 0.035 * math.Sin(clockTime*5)
+				if hoverPlot == i {
+					useFrame this, dockFrame(choice)
+					scale = 1
+				}
+			} else {
+				useFrame this, dockFrame(kind)
+				age := clockTime - builtAt[i]
+				if age < 0.24 {
+					scale += 0.12 * math.Sin(age*math.Pi/0.24)
+				}
+			}
+			if size != scale {
+				setSize scale
+			}
+			setXYpos plotX[i]-640, 360-plotY[i]+1.8*math.Sin(clockTime*2+float64(i))
+			show
+		}
+		waitNextFrame
+	}
+}

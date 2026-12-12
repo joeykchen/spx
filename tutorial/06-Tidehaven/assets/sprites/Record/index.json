@@ -1,0 +1,70 @@
+{
+  "costumes": [
+    {
+      "name": "n0",
+      "path": "../Digit/n0.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n1",
+      "path": "../Digit/n1.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n2",
+      "path": "../Digit/n2.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n3",
+      "path": "../Digit/n3.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n4",
+      "path": "../Digit/n4.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n5",
+      "path": "../Digit/n5.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n6",
+      "path": "../Digit/n6.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n7",
+      "path": "../Digit/n7.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n8",
+      "path": "../Digit/n8.png",
+      "x": 9,
+      "y": 15
+    },
+    {
+      "name": "n9",
+      "path": "../Digit/n9.png",
+      "x": 9,
+      "y": 15
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

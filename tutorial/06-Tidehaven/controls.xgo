@@ -1,0 +1,209 @@
+import "math"
+
+const (
+	cardLeft  = 40.0
+	cardWidth = 150.0
+)
+
+func cardCenter(kind int) float64 {
+	return cardLeft + (float64(kind)-0.5)*cardWidth
+}
+
+// Chart hit testing is shared by pointer feedback and selection.
+func portAt(x, y float64) int {
+	for i, cx := range portX {
+		if math.Abs(x-cx) < 115 && y > portY[i]-102 && y < portY[i]+141 {
+			return i
+		}
+	}
+	return -1
+}
+
+func (g *Game) markerHeight(i int) float64 {
+	// Above stop seven sits the partner badge. Place its order pin below the boat.
+	if i == 7 {
+		return -48
+	}
+	if i == islandStop {
+		return 78
+	}
+	if i == rescueStop && (g.cargo[i] == survivor || g.cargo[i] == relief) {
+		return 66
+	}
+	return 48
+}
+
+func (g *Game) pointAt(x float64, y float64) {
+	g.hoverCard, g.hoverStop, g.hoverPlot = 0, -1, -1
+	g.hoverPort = -1
+	if g.mode == chart {
+		g.hoverPort = portAt(x, y)
+	}
+	if g.mode != playing {
+		return
+	}
+	if y >= 609 && y <= 704 && x >= cardLeft && x < cardLeft+cardWidth*float64(len(recipes)-1) {
+		g.hoverCard = 1 + int((x-cardLeft)/cardWidth)
+		return
+	}
+	for i := range g.cargo {
+		if !g.available(i) {
+			continue
+		}
+		sx, sy := g.stopPosition(float64(i))
+		if i == islandStop {
+			if math.Abs(x-sx) < 82 && y > sy-96 && y < sy+58 {
+				g.hoverStop = i
+			}
+		} else if (g.orderOf(i) > 0 || i == rescueStop || g.cargo[i] == supplies) && math.Abs(x-sx) < 36 && math.Abs(y-sy+g.markerHeight(i)) < 24 {
+			g.hoverStop = i
+		} else if math.Hypot(sx-x, sy-y) < 49 {
+			g.hoverStop = i
+		}
+		if g.hoverStop == i {
+			return
+		}
+	}
+	for i := range g.buildings {
+		if g.buildings[i] == 0 && g.choice == 0 {
+			continue
+		}
+		if math.Abs(x-g.plotX[i]) < 80 && y > g.plotY[i]-110 && y < g.plotY[i]+35 {
+			g.hoverPlot = i
+			return
+		}
+	}
+}
+
+func (g *Game) tap(x float64, y float64) {
+	if g.mode != playing {
+		g.menuTap(x, y)
+		return
+	}
+	if y >= 188 && y < 228 && x >= 20 && x < 128 {
+		g.openChart()
+		return
+	}
+	if y < 85 && x >= 1091 {
+		if x < 1150 {
+			g.muted = !g.muted
+			g.saveLog()
+		} else {
+			g.mode = guide
+		}
+		g.soundCue("click")
+		return
+	}
+	switch {
+	case g.hoverCard > 0:
+		g.choose(g.hoverCard)
+	case g.choice != 0:
+		if g.hoverPlot >= 0 {
+			g.place(g.hoverPlot)
+		} else {
+			g.choice = 0
+		}
+	case g.hoverStop >= 0:
+		g.dispatch(g.hoverStop)
+	case g.hoverPlot >= 0:
+		if g.buildings[g.hoverPlot] == beacon {
+			g.toast("lit")
+		} else if g.recycling() {
+			g.dismantle(g.hoverPlot)
+		} else {
+			g.toast("recycle")
+		}
+	}
+}
+
+func (g *Game) togglePause() {
+	if g.mode == playing {
+		g.mode = guide
+	} else if g.mode == guide {
+		g.mode = playing
+	}
+}
+
+func (g *Game) menuTap(x, y float64) {
+	switch g.mode {
+	case chart:
+		if y > 620 && y < 696 {
+			if x > 496 && x < 784 {
+				g.inspectPort(g.selected)
+			}
+			if g.inVoyage && x > 905 && x < 1190 {
+				g.continueVoyage()
+			}
+			return
+		}
+		if port := portAt(x, y); port >= 0 {
+			g.inspectPort(port)
+		}
+	case brief:
+		if y >= 355 && y <= 483 && x >= 340 && x < 940 {
+			g.chosenPerk = int((x - 340) / 200)
+			g.soundCue("click")
+		} else if y >= 505 && y <= 573 {
+			if x > 354 && x < 552 {
+				g.openChart()
+			}
+			if x > 575 && x < 925 {
+				g.startLevel(g.selected, g.chosenPerk)
+			}
+		}
+	case ending:
+		if y > 485 && y < 558 {
+			if x >= 403 && x <= 653 {
+				g.openChart()
+			}
+			if x >= 669 && x <= 877 {
+				g.continueVoyage()
+			}
+		}
+	case won:
+		if y >= 410 && y <= 470 && x > 408 && x < 872 {
+			g.advanceChapter()
+		} else if y >= 485 && y <= 549 {
+			if x > 410 && x < 631 {
+				if g.chapter == bay || g.chapter == cape {
+					g.continueVoyage()
+				} else {
+					g.openChart()
+				}
+			}
+			if x > 649 && x < 870 {
+				g.startLevel(g.chapter, g.perk)
+			}
+		}
+		if y >= 558 && y < 603 && x > 510 && x < 770 {
+			g.openChart()
+		}
+	case guide, lost:
+		if y >= 487 && y <= 552 {
+			if g.mode == guide && x >= 415 && x <= 628 {
+				g.continueVoyage()
+			}
+			if (g.mode == guide && x > 651 && x < 865) || (g.mode == lost && x >= 515 && x <= 765) {
+				g.startLevel(g.chapter, g.perk)
+			}
+		}
+		if y >= 555 && y < 602 && x > 510 && x < 770 {
+			g.openChart()
+		}
+	}
+}
+
+func (g *Game) numberKey(n int) {
+	switch g.mode {
+	case playing:
+		g.choose(n)
+	case chart:
+		if n <= len(voyages) {
+			g.inspectPort(n - 1)
+		}
+	case brief:
+		if n <= 3 {
+			g.chosenPerk = n - 1
+		}
+	}
+}

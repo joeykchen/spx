@@ -1,0 +1,182 @@
+import "math"
+
+// Validate the same prerequisites at dispatch and arrival. A meal, a build
+// or a previous order can change the available supplies during a crossing.
+func (g *Game) blocked(kind int) string {
+	switch kind {
+	case survivor, ice:
+		if g.crew >= g.capacity() {
+			return "full"
+		}
+	case relief:
+		if g.chapter == shoals && g.countBuildings(farm) == 0 {
+			return "needFarm"
+		}
+	case wreck:
+		if g.hasLens {
+			return "searched"
+		}
+		if g.crew < 4 {
+			return "needCrew"
+		}
+	case chest:
+		if g.countBuildings(radar) == 0 {
+			return "needRadar"
+		}
+	case arch:
+		if g.recovered < 3 {
+			return "findAll"
+		}
+	case cabin:
+		if g.crew < 6 {
+			return "findCrew"
+		}
+	case fire:
+		return "heating"
+	case runeOne, runeTwo, runeThree:
+		if kind-runeOne != g.recovered-4 {
+			return "wrongRune"
+		}
+	}
+	price := g.fare(kind)
+	if !g.canPay(price) {
+		return price.shortage
+	}
+	return ""
+}
+
+func (g *Game) stopPosition(pos float64) (float64, float64) {
+	a := pos * math.Pi / 6
+	return 640 + 516*math.Cos(a), 353 + 207*math.Sin(a)
+}
+
+func (g *Game) available(i int) bool {
+	return g.cargo[i] != 0 && g.elapsed >= g.readyAt[i]
+}
+
+func (g *Game) orderOf(i int) int {
+	for j, dest := range g.route {
+		if dest == i {
+			return j + 1
+		}
+	}
+	return 0
+}
+
+func (g *Game) dispatch(i int) {
+	if order := g.orderOf(i); order > 0 {
+		g.route = append(g.route[:order-1], g.route[order:]...)
+		g.soundCue("click")
+		return
+	}
+	if reason := g.blocked(g.cargo[i]); reason != "" {
+		g.reject(reason)
+		return
+	}
+	if len(g.route) >= 3+g.countBuildings(radar) {
+		if len(g.route) > 3 {
+			g.reject("queueFull")
+		} else {
+			g.reject("busy")
+		}
+		return
+	}
+	g.route = append(g.route, i)
+	g.started = true
+	g.soundCue("sail")
+}
+
+func (g *Game) land(i int) {
+	kind := g.cargo[i]
+	if reason := g.blocked(kind); reason != "" {
+		g.reject(reason)
+		return
+	}
+	g.pay(g.fare(kind))
+	g.gainStart = g.clockTime
+	g.gainX, g.gainY = g.stopPosition(float64(i))
+	g.readyAt[i] = g.elapsed + 8
+	if kind >= chest {
+		g.missionLanding(i, kind)
+		return
+	}
+	switch kind {
+	case wood:
+		g.timber = g.lower(99, g.timber+4)
+		g.gain = "wood"
+	case parts:
+		g.metal = g.lower(99, g.metal+3)
+		g.gain = "parts"
+	case rations:
+		g.food = g.lower(99, g.food+6)
+		g.gain = "food"
+	case survivor:
+		g.crew++
+		g.readyAt[i] = g.elapsed + 14
+		if g.crew == 6 {
+			g.cargo[i] = 0
+		}
+		g.gain = "crew"
+		g.soundCue("rescue")
+		return
+	case wreck:
+		g.hasLens = true
+		g.readyAt[i] = 0
+		g.gain = "lens"
+		g.soundCue("rescue")
+		return
+	case market:
+		g.timber = g.lower(99, g.timber+5)
+		g.metal = g.lower(99, g.metal+3)
+		g.readyAt[i] = 0
+		g.gain = "trade"
+		g.soundCue("pick")
+		return
+	case relief:
+		g.shipsAided++
+		if g.escorting {
+			g.readyAt[i] = g.elapsed + 12
+			if g.shipsAided > g.logbook.BestAid {
+				g.logbook.BestAid = g.lower(99, g.shipsAided)
+				g.saveLog()
+			}
+		} else {
+			g.readyAt[i] = g.elapsed + 10
+		}
+		g.gain = "aided"
+		g.soundCue("rescue")
+		return
+	}
+	g.collected++
+	g.cargo[i] = g.randomSalvage()
+	if g.chapter > bay && g.collected%5 == 0 {
+		g.cargo[i] = supplies
+	}
+	g.soundCue("pick")
+}
+
+func (g *Game) navigate(dt float64) {
+	if len(g.route) == 0 {
+		return
+	}
+	i := g.route[0]
+	d := float64(i) - g.boatPos
+	if d > 6 {
+		d -= 12
+	}
+	if d < -6 {
+		d += 12
+	}
+	speed := 1.55 + 0.12*float64(g.crew)
+	if g.perk == captain {
+		speed *= 1.25
+	}
+	if math.Abs(d) <= speed*dt {
+		g.boatPos = float64(i)
+		g.route = g.route[1:]
+		g.land(i)
+		return
+	}
+	g.boatDir = math.Copysign(1, d)
+	g.boatPos = math.Mod(g.boatPos+g.boatDir*speed*dt+12, 12)
+}

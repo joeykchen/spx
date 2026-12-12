@@ -1,0 +1,16 @@
+{
+  "costumes": [
+    {
+      "name": "continue",
+      "path": "continue.png",
+      "x": 145,
+      "y": 33
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

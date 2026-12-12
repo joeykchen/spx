@@ -1,0 +1,100 @@
+{
+  "costumes": [
+    {
+      "name": "pin1",
+      "path": "pin1.png",
+      "x": 20,
+      "y": 22
+    },
+    {
+      "name": "pin2",
+      "path": "pin2.png",
+      "x": 20,
+      "y": 22
+    },
+    {
+      "name": "pin3",
+      "path": "pin3.png",
+      "x": 20,
+      "y": 22
+    },
+    {
+      "name": "help",
+      "path": "help.png",
+      "x": 52,
+      "y": 18
+    },
+    {
+      "name": "island",
+      "path": "island.png",
+      "x": 52,
+      "y": 18
+    },
+    {
+      "name": "over",
+      "path": "over.png",
+      "x": 52,
+      "y": 18
+    },
+    {
+      "name": "market",
+      "path": "market.png",
+      "x": 52,
+      "y": 18
+    },
+    {
+      "name": "soon",
+      "path": "soon.png",
+      "x": 57,
+      "y": 19
+    },
+    {
+      "name": "convoy",
+      "path": "convoy.png",
+      "x": 51,
+      "y": 17
+    },
+    {
+      "name": "gate",
+      "path": "gate.png",
+      "x": 51,
+      "y": 17
+    },
+    {
+      "name": "cabin",
+      "path": "cabin.png",
+      "x": 51,
+      "y": 17
+    },
+    {
+      "name": "bonus",
+      "path": "bonus.png",
+      "x": 51,
+      "y": 17
+    },
+    {
+      "name": "pin4",
+      "path": "pin4.png",
+      "x": 20,
+      "y": 22
+    },
+    {
+      "name": "convoySoon",
+      "path": "convoySoon.png",
+      "x": 57,
+      "y": 19
+    },
+    {
+      "name": "litFire",
+      "path": "litFire.png",
+      "x": 57,
+      "y": 19
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

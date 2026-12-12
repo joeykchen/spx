@@ -1,0 +1,22 @@
+// Each digit reads one place from a counter. Keep coordinates in HUD pixels.
+onCloned data => {
+	i := data.(int)
+	slot := digitSlots[i]
+	setXYpos slot.x-640, 360-slot.y
+	if slot.small {
+		setSize 0.8
+	}
+	for {
+		n := counterValue(slot.counter)
+		if slot.counter == "hull" && n < slot.place && slot.place > 1 {
+			n = -1
+		}
+		if n < 0 {
+			hide
+		} else {
+			useFrame this, n/slot.place%10
+			show
+		}
+		waitNextFrame
+	}
+}

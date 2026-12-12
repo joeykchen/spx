@@ -1,0 +1,286 @@
+import "math"
+
+// The launch sails around the harbor. Each stop is 30 degrees farther clockwise.
+const (
+	wood       = 1
+	parts      = 2
+	rations    = 3
+	survivor   = 4
+	wreck      = 5
+	relief     = 6
+	market     = 7
+	rescueStop = 6
+	islandStop = 11
+
+	pier   = 1
+	farm   = 2
+	mill   = 3
+	lodge  = 4
+	beacon = 5
+	repair = 6
+
+	playing   = 0
+	guide     = 1
+	won       = 2
+	lost      = 3
+	dayLength = 36
+)
+
+var (
+	logbook                             CaptainLog
+	saveFile                            string
+	saveFailed, inVoyage                bool
+	chapter, selected, perk, chosenPerk int
+	period, recovered, medals           int
+	lockedTime, menuTime                float64
+	hoverPort, sealOffset               int
+	nextFire                            float64
+
+	mode                               int
+	started, muted, hasLens, escorting bool
+	shipsAided                         int
+	elapsed, clockTime                 float64
+	day, nextMeal, stormIn             int
+	timber, metal, food, crew, hull    int
+
+	// Positions are in the 1280 x 720 artwork, measured from top left.
+	plotX     = [469.0, 811.0, 306.0, 974.0, 469.0, 811.0]
+	plotY     = [293.0, 293.0, 387.0, 387.0, 481.0, 481.0]
+	buildings []int
+	builtAt   [6]float64
+
+	choice, hoverCard, hoverPlot, hoverStop int
+
+	cargo                   []int
+	readyAt                 [12]float64
+	route                   []int
+	boatPos, boatDir        float64
+	collected               int
+	notice                  string
+	noticeUntil             float64
+	gain                    string
+	gainStart, gainX, gainY float64
+)
+
+func recycling() bool { return keyPressed(KeyX) }
+
+func randomSalvage() int { return int(rand(1, 3)) }
+
+func randomSeal() int { return int(rand(0, 2)) }
+
+func lower(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func soundCue(name string) {
+	if !muted {
+		play name
+	}
+}
+
+func toast(text string) {
+	notice = text
+	noticeUntil = clockTime + 2.2
+}
+
+func reject(reason string) {
+	toast reason
+	soundCue "error"
+}
+
+func objective() string {
+	switch {
+	case escorting:
+		return fare(relief).shortage
+	case chapter != bay:
+		return missionObjective()
+	case collected == 0:
+		return "salvage"
+	case crew == 2:
+		return "rescue"
+	case capacity() == 3:
+		return "lodge"
+	case crew < 4:
+		return "four"
+	case !hasLens:
+		return "explore"
+	case crew < 6:
+		return "six"
+	default:
+		return "light"
+	}
+}
+
+func advance(dt float64) {
+	if mode != playing {
+		menuTime += dt
+		if lockedTime > 0 {
+			lockedTime -= dt
+		}
+		return
+	}
+	clockTime += dt
+	// No food or hull loss while the player reads the first objective.
+	if !started {
+		return
+	}
+	elapsed += dt
+	navigate dt
+	if mode != playing {
+		return
+	}
+	if elapsed >= float64(nextMeal) {
+		settleMeal
+	}
+	stormIn = day*period - int(elapsed)
+	if stormIn <= 0 {
+		hull -= stormDamage()
+		day++
+		stormIn = period
+		toast "storm"
+		soundCue "storm"
+	}
+	if hull <= 0 {
+		hull = 0
+		mode = lost
+		inVoyage = false
+		soundCue "lose"
+		return
+	}
+	fuelCamp
+	checkGoal
+}
+
+// Avoid invalidating the texture and auto-generated shape on unchanged frames.
+func useFrame(s Sprite, index int) {
+	if s.costumeIndex != index {
+		s.setCostume index
+	}
+}
+
+func useArt(s Sprite, name string) {
+	if s.costumeName != name {
+		s.setCostume name
+	}
+}
+
+func waitingForSOS() bool {
+	recentRescue := (gain == "crew" || gain == "aided") && clockTime-gainStart < 0.9
+	return (cargo[rescueStop] == survivor || cargo[rescueStop] == relief) && !available(rescueStop) && !recentRescue
+}
+
+onKey KeySpace, => {
+	togglePause
+}
+onKey KeyEscape, => {
+	if mode == playing && choice > 0 {
+		choice = 0
+	} else if mode == playing || mode == guide {
+		togglePause
+	} else if mode == chart && inVoyage {
+		continueVoyage
+	} else {
+		openChart
+	}
+}
+onKey KeyM, => {
+	if mode == chart && inVoyage {
+		continueVoyage
+	} else {
+		openChart
+	}
+}
+onKey KeyEnter, => {
+	switch mode {
+	case chart:
+		inspectPort selected
+	case brief:
+		startLevel selected, chosenPerk
+	case won:
+		advanceChapter
+	case lost:
+		startLevel chapter, perk
+	case ending:
+		openChart
+	}
+}
+onKey Key1, => {
+	numberKey 1
+}
+onKey Key2, => {
+	numberKey 2
+}
+onKey Key3, => {
+	numberKey 3
+}
+onKey Key4, => {
+	numberKey 4
+}
+onKey Key5, => {
+	numberKey 5
+}
+onKey Key6, => {
+	numberKey 6
+}
+onKey Key7, => {
+	numberKey 7
+}
+onKey Key8, => {
+	numberKey 8
+}
+
+onStart => {
+	resetHarbor
+	saveFile = profilePath()
+	entry, ok := readProfile(saveFile)
+	logbook, saveFailed, muted = entry, !ok, entry.Muted
+	mode, selected, inVoyage = chart, logbook.Recent, false
+	for i := 0; i < len(voyages); i++ {
+		Port.clone i
+	}
+	for i := 0; i < 2; i++ {
+		Record.clone i
+	}
+	for i := 0; i < 3; i++ {
+		Badge.clone i
+	}
+	for i := range cargo {
+		if i != 3 {
+			Drift.clone i
+			Marker.clone i
+		}
+	}
+	for i := range buildings {
+		Bridge.clone i
+		Dock.clone i
+	}
+	for i := 1; i < len(recipes); i++ {
+		Card.clone i
+	}
+	for i := range digitSlots {
+		Digit.clone i
+	}
+	for i := 0; i < 14; i++ {
+		Shimmer.clone i
+	}
+	pressed := false
+	for {
+		x, y := mouseX+640, 360-mouseY
+		pointAt x, y
+		down := mousePressed
+		if down && !pressed {
+			tap x, y
+		}
+		pressed = down
+		advance math.Min(deltaTime, 0.1)
+		if backdropIndex != chapter {
+			setBackdrop chapter
+		}
+		Launch.drawBoat
+		Hud.refresh
+		waitNextFrame
+	}
+}

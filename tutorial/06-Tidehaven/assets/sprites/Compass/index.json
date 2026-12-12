@@ -1,0 +1,28 @@
+{
+  "costumes": [
+    {
+      "name": "perk0",
+      "path": "perk0.png",
+      "x": 123,
+      "y": 21
+    },
+    {
+      "name": "perk1",
+      "path": "perk1.png",
+      "x": 123,
+      "y": 21
+    },
+    {
+      "name": "perk2",
+      "path": "perk2.png",
+      "x": 123,
+      "y": 21
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

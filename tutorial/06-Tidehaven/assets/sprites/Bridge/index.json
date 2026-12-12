@@ -1,0 +1,46 @@
+{
+  "costumes": [
+    {
+      "name": "nw",
+      "path": "nw.png",
+      "x": 188,
+      "y": 80
+    },
+    {
+      "name": "ne",
+      "path": "ne.png",
+      "x": 188,
+      "y": 80
+    },
+    {
+      "name": "w",
+      "path": "w.png",
+      "x": 188,
+      "y": 80
+    },
+    {
+      "name": "e",
+      "path": "e.png",
+      "x": 188,
+      "y": 80
+    },
+    {
+      "name": "sw",
+      "path": "sw.png",
+      "x": 188,
+      "y": 80
+    },
+    {
+      "name": "se",
+      "path": "se.png",
+      "x": 188,
+      "y": 80
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

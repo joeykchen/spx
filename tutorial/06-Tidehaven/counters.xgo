@@ -1,0 +1,57 @@
+import "math"
+
+// Positions, precision and data source for each HUD digit.
+type DigitSlot struct {
+	x, y    float64
+	place   int
+	counter string
+	small   bool
+}
+
+var digitSlots = [...]DigitSlot{
+	{154, 68, 10, "day", true}, {167, 68, 1, "day", true},
+	{337, 61, 10, "wood", false}, {352, 61, 1, "wood", false},
+	{473, 61, 10, "metal", false}, {488, 61, 1, "metal", false},
+	{609, 61, 10, "food", false}, {624, 61, 1, "food", false},
+	{742, 61, 1, "crew", false},
+	{778, 61, 1, "beds", false},
+	{1217, 120, 10, "storm", true}, {1229, 120, 1, "storm", true},
+	{1003, 40, 100, "hull", true}, {1016, 40, 10, "hull", true}, {1029, 40, 1, "hull", true},
+	{138, 287, 10, "sos", true}, {150, 287, 1, "sos", true},
+	{211, 133, 10, "aid", true}, {224, 133, 1, "aid", true},
+	{1101, 172, 10, "camp", true}, {1113, 172, 1, "camp", true},
+}
+
+func (g *Game) counterValue(name string) int {
+	switch name {
+	case "day":
+		return g.lower(99, g.day)
+	case "wood":
+		return g.timber
+	case "metal":
+		return g.metal
+	case "food":
+		return g.food
+	case "crew":
+		return g.crew
+	case "beds":
+		return g.capacity()
+	case "storm":
+		return g.stormIn
+	case "hull":
+		return g.hull
+	case "sos":
+		if g.waitingForSOS() {
+			return int(math.Ceil(g.readyAt[rescueStop] - g.elapsed))
+		}
+	case "aid":
+		if g.escorting {
+			return g.lower(99, g.shipsAided)
+		}
+	case "camp":
+		if g.nextFire > 0 {
+			return int(math.Ceil(g.nextFire - g.elapsed))
+		}
+	}
+	return -1
+}

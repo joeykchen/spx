@@ -1,0 +1,430 @@
+{
+  "costumes": [
+    {
+      "name": "guard",
+      "path": "guard.png",
+      "x": 177,
+      "y": 24
+    },
+    {
+      "name": "market",
+      "path": "market.png",
+      "x": 240,
+      "y": 24
+    },
+    {
+      "name": "tradeFood",
+      "path": "tradeFood.png",
+      "x": 114,
+      "y": 24
+    },
+    {
+      "name": "lit",
+      "path": "lit.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "helpShip",
+      "path": "helpShip.png",
+      "x": 159,
+      "y": 24
+    },
+    {
+      "name": "sendFood",
+      "path": "sendFood.png",
+      "x": 168,
+      "y": 24
+    },
+    {
+      "name": "sendWood",
+      "path": "sendWood.png",
+      "x": 168,
+      "y": 24
+    },
+    {
+      "name": "sendParts",
+      "path": "sendParts.png",
+      "x": 168,
+      "y": 24
+    },
+    {
+      "name": "full",
+      "path": "full.png",
+      "x": 123,
+      "y": 24
+    },
+    {
+      "name": "searched",
+      "path": "searched.png",
+      "x": 141,
+      "y": 24
+    },
+    {
+      "name": "needCrew",
+      "path": "needCrew.png",
+      "x": 186,
+      "y": 24
+    },
+    {
+      "name": "needFood",
+      "path": "needFood.png",
+      "x": 141,
+      "y": 24
+    },
+    {
+      "name": "busy",
+      "path": "busy.png",
+      "x": 159,
+      "y": 24
+    },
+    {
+      "name": "healthy",
+      "path": "healthy.png",
+      "x": 123,
+      "y": 24
+    },
+    {
+      "name": "enoughBeds",
+      "path": "enoughBeds.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "locked",
+      "path": "locked.png",
+      "x": 195,
+      "y": 24
+    },
+    {
+      "name": "poor",
+      "path": "poor.png",
+      "x": 141,
+      "y": 24
+    },
+    {
+      "name": "noSpace",
+      "path": "noSpace.png",
+      "x": 186,
+      "y": 24
+    },
+    {
+      "name": "fixed",
+      "path": "fixed.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "occupied",
+      "path": "occupied.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "inUse",
+      "path": "inUse.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "refund",
+      "path": "refund.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "hungry",
+      "path": "hungry.png",
+      "x": 159,
+      "y": 24
+    },
+    {
+      "name": "storm",
+      "path": "storm.png",
+      "x": 141,
+      "y": 24
+    },
+    {
+      "name": "recycle",
+      "path": "recycle.png",
+      "x": 195,
+      "y": 24
+    },
+    {
+      "name": "place",
+      "path": "place.png",
+      "x": 186,
+      "y": 24
+    },
+    {
+      "name": "pier",
+      "path": "pier.png",
+      "x": 195,
+      "y": 24
+    },
+    {
+      "name": "farm",
+      "path": "farm.png",
+      "x": 195,
+      "y": 24
+    },
+    {
+      "name": "mill",
+      "path": "mill.png",
+      "x": 240,
+      "y": 24
+    },
+    {
+      "name": "lodge",
+      "path": "lodge.png",
+      "x": 186,
+      "y": 24
+    },
+    {
+      "name": "beacon",
+      "path": "beacon.png",
+      "x": 240,
+      "y": 24
+    },
+    {
+      "name": "repair",
+      "path": "repair.png",
+      "x": 195,
+      "y": 24
+    },
+    {
+      "name": "wood",
+      "path": "wood.png",
+      "x": 96,
+      "y": 24
+    },
+    {
+      "name": "parts",
+      "path": "parts.png",
+      "x": 96,
+      "y": 24
+    },
+    {
+      "name": "food",
+      "path": "food.png",
+      "x": 96,
+      "y": 24
+    },
+    {
+      "name": "sos",
+      "path": "sos.png",
+      "x": 123,
+      "y": 24
+    },
+    {
+      "name": "wreck",
+      "path": "wreck.png",
+      "x": 249,
+      "y": 24
+    },
+    {
+      "name": "cancel",
+      "path": "cancel.png",
+      "x": 132,
+      "y": 24
+    },
+    {
+      "name": "haveRadar",
+      "path": "haveRadar.png",
+      "x": 175,
+      "y": 24
+    },
+    {
+      "name": "haveWall",
+      "path": "haveWall.png",
+      "x": 85,
+      "y": 24
+    },
+    {
+      "name": "noBeacon",
+      "path": "noBeacon.png",
+      "x": 148,
+      "y": 24
+    },
+    {
+      "name": "lightBuoys",
+      "path": "lightBuoys.png",
+      "x": 130,
+      "y": 24
+    },
+    {
+      "name": "needRadar",
+      "path": "needRadar.png",
+      "x": 148,
+      "y": 24
+    },
+    {
+      "name": "diveCost",
+      "path": "diveCost.png",
+      "x": 175,
+      "y": 24
+    },
+    {
+      "name": "findAll",
+      "path": "findAll.png",
+      "x": 148,
+      "y": 24
+    },
+    {
+      "name": "gateCost",
+      "path": "gateCost.png",
+      "x": 121,
+      "y": 24
+    },
+    {
+      "name": "iceCost",
+      "path": "iceCost.png",
+      "x": 157,
+      "y": 24
+    },
+    {
+      "name": "findCrew",
+      "path": "findCrew.png",
+      "x": 166,
+      "y": 24
+    },
+    {
+      "name": "cabinCost",
+      "path": "cabinCost.png",
+      "x": 121,
+      "y": 24
+    },
+    {
+      "name": "buoyCost",
+      "path": "buoyCost.png",
+      "x": 175,
+      "y": 24
+    },
+    {
+      "name": "needFarm",
+      "path": "needFarm.png",
+      "x": 157,
+      "y": 24
+    },
+    {
+      "name": "radar",
+      "path": "radar.png",
+      "x": 193,
+      "y": 24
+    },
+    {
+      "name": "wall",
+      "path": "wall.png",
+      "x": 202,
+      "y": 24
+    },
+    {
+      "name": "chest",
+      "path": "chest.png",
+      "x": 211,
+      "y": 24
+    },
+    {
+      "name": "arch",
+      "path": "arch.png",
+      "x": 220,
+      "y": 24
+    },
+    {
+      "name": "ice",
+      "path": "ice.png",
+      "x": 211,
+      "y": 24
+    },
+    {
+      "name": "cabin",
+      "path": "cabin.png",
+      "x": 211,
+      "y": 24
+    },
+    {
+      "name": "buoy",
+      "path": "buoy.png",
+      "x": 211,
+      "y": 24
+    },
+    {
+      "name": "supplies",
+      "path": "supplies.png",
+      "x": 220,
+      "y": 24
+    },
+    {
+      "name": "runeWood",
+      "path": "runeWood.png",
+      "x": 157,
+      "y": 24
+    },
+    {
+      "name": "runeFood",
+      "path": "runeFood.png",
+      "x": 166,
+      "y": 24
+    },
+    {
+      "name": "runeMetal",
+      "path": "runeMetal.png",
+      "x": 175,
+      "y": 24
+    },
+    {
+      "name": "wrongRune",
+      "path": "wrongRune.png",
+      "x": 184,
+      "y": 24
+    },
+    {
+      "name": "heating",
+      "path": "heating.png",
+      "x": 247,
+      "y": 24
+    },
+    {
+      "name": "fuel",
+      "path": "fuel.png",
+      "x": 112,
+      "y": 24
+    },
+    {
+      "name": "noFuel",
+      "path": "noFuel.png",
+      "x": 157,
+      "y": 24
+    },
+    {
+      "name": "finalTower",
+      "path": "finalTower.png",
+      "x": 184,
+      "y": 24
+    },
+    {
+      "name": "queueFull",
+      "path": "queueFull.png",
+      "x": 148,
+      "y": 24
+    },
+    {
+      "name": "supplied",
+      "path": "supplied.png",
+      "x": 103,
+      "y": 24
+    },
+    {
+      "name": "radarBusy",
+      "path": "radarBusy.png",
+      "x": 193,
+      "y": 24
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

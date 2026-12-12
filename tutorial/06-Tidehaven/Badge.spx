@@ -1,0 +1,21 @@
+onCloned data => {
+	i := data.(int)
+	for {
+		if mode == won {
+			if i < medals {
+				useArt this, "earned"
+			} else {
+				useArt this, "miss"
+			}
+			setXYpos float64((i-1)*61), 28
+			show
+		} else if mode == brief && chosenPerk == i {
+			useArt this, "choice"
+			setXYpos float64((i-1)*200), -56
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

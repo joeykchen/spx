@@ -1,0 +1,88 @@
+{
+  "costumes": [
+    {
+      "name": "wood",
+      "path": "wood.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "parts",
+      "path": "parts.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "food",
+      "path": "food.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "crew",
+      "path": "crew.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "lens",
+      "path": "lens.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "aided",
+      "path": "aided.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "trade",
+      "path": "trade.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "gem",
+      "path": "gem.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "buoy",
+      "path": "buoy.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "bonus",
+      "path": "bonus.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "awaken",
+      "path": "awaken.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "seal",
+      "path": "seal.png",
+      "x": 62,
+      "y": 21
+    },
+    {
+      "name": "warm",
+      "path": "warm.png",
+      "x": 62,
+      "y": 21
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

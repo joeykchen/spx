@@ -1,0 +1,20 @@
+func refresh() {
+	useArt Quest, objective()
+	useFrame Gauge, hull/5
+	if muted {
+		useArt Audio, "off"
+	} else {
+		useArt Audio, "on"
+	}
+	Dialog.drawPage
+	Compass.displayPerk
+	if gain != "" && clockTime-gainStart < 0.9 {
+		useArt Gain, gain
+		Gain.setXYpos gainX-640, 360-gainY+22+(clockTime-gainStart)*45
+		Gain.show
+	} else {
+		Gain.hide
+	}
+	Rain.updateWeather
+	Hint.updateTip
+}

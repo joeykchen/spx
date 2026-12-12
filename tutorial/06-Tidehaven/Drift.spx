@@ -1,0 +1,32 @@
+import "math"
+
+var (
+	frames = ["", "wood", "parts", "food", "sos", "wreck", "convoy", "trader", "cargo", "gate", "floe", "cabin", "signal", "cache", "rune0", "rune1", "rune2", "cabin"]
+)
+
+onCloned data => {
+	i := data.(int)
+	x, y := stopPosition(float64(i))
+	for {
+		if available(i) {
+			art := frames[cargo[i]]
+			if cargo[i] == chest && countBuildings(radar) == 0 {
+				art = "cloud"
+			}
+			useArt this, art
+			scale := 1.0
+			if hoverStop == i && choice == 0 {
+				scale = 1.1
+			}
+			if size != scale {
+				setSize scale
+			}
+			t := clockTime*2 + float64(i)
+			setXYpos x-640+3*math.Cos(t*0.6), 360-y+3*math.Sin(t)
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

@@ -1,0 +1,64 @@
+{
+  "costumes": [
+    {
+      "name": "empty",
+      "path": "empty.png",
+      "x": 100,
+      "y": 60
+    },
+    {
+      "name": "harbor",
+      "path": "harbor.png",
+      "x": 175,
+      "y": 239
+    },
+    {
+      "name": "pier",
+      "path": "pier.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "farm",
+      "path": "farm.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "mill",
+      "path": "mill.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "lodge",
+      "path": "lodge.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "beacon",
+      "path": "beacon.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "radar",
+      "path": "radar.png",
+      "x": 110,
+      "y": 168
+    },
+    {
+      "name": "wall",
+      "path": "wall.png",
+      "x": 110,
+      "y": 168
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}

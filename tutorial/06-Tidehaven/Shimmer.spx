@@ -1,0 +1,20 @@
+import "math"
+
+onCloned data => {
+	i := data.(int)
+	for {
+		t := clockTime/2.5 + float64(i)*0.43
+		cycle := int(t)
+		x := float64((i*253+cycle*353)%1210 - 605)
+		y := float64((i*370+cycle*79)%472 - 230)
+		setXYpos x+12*(t-float64(cycle)), y
+		f := math.Sin(math.Pi * t)
+		if f*f > 0.09 {
+			setSize 0.3+0.45*f*f
+			show
+		} else {
+			hide
+		}
+		waitNextFrame
+	}
+}

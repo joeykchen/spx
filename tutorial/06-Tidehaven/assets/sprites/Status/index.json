@@ -1,0 +1,28 @@
+{
+  "costumes": [
+    {
+      "name": "lock",
+      "path": "lock.png",
+      "x": 195,
+      "y": 20
+    },
+    {
+      "name": "saving",
+      "path": "saving.png",
+      "x": 195,
+      "y": 20
+    },
+    {
+      "name": "help",
+      "path": "help.png",
+      "x": 195,
+      "y": 20
+    }
+  ],
+  "heading": 90,
+  "rotationStyle": "none",
+  "size": 1,
+  "visible": false,
+  "x": 0,
+  "y": 0
+}
