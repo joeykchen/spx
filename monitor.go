@@ -185,6 +185,15 @@ func (p *Monitor) ChangeSize(dSize float64) {
 	p.isDirty = true
 }
 
+// advanceIfIdle handles a timer-only frame without running UI or user code.
+func (p *Monitor) advanceIfIdle(delta float64) bool {
+	if p.isDirty || (p.visible && p.updateInput != nil) || p.updateTimer+delta >= monitorUpdateIntervalS {
+		return false
+	}
+	p.updateTimer += delta
+	return true
+}
+
 func (p *Monitor) onUpdate(delta float64) {
 	if p.visible && p.updateInput != nil && p.updateInput() {
 		p.isDirty = true

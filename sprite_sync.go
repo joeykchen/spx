@@ -94,6 +94,7 @@ func (d proxyDeletion) stillLive() bool {
 
 // proxyQueue retains dirty sprites and deletions until their batch commits.
 type proxyQueue struct {
+	dirtyEnqueues     uint64
 	dirtySprites      []*SpriteImpl
 	dirtySpriteIndex  map[*SpriteImpl]int
 	destroyItems      []proxyDeletion
@@ -411,28 +412,33 @@ func (s *proxyQueue) syncForQuery(owner *SpriteImpl) {
 	engine.WaitMainThread(func() {
 		sprites := make([]*SpriteImpl, 0, len(s.dirtySprites)+1)
 		seen := make(map[*SpriteImpl]struct{}, cap(sprites))
-		appendPending := func() {
-			for _, sprite := range s.dirtySprites {
-				if _, ok := seen[sprite]; ok {
-					continue
-				}
-				seen[sprite] = struct{}{}
-				sprites = append(sprites, sprite)
+		add := func(sprite *SpriteImpl) {
+			if _, ok := seen[sprite]; ok {
+				return
 			}
-			if owner != nil && owner.needsQueryProxyUpdate() {
-				if _, ok := seen[owner]; !ok {
-					seen[owner] = struct{}{}
-					sprites = append(sprites, owner)
+			seen[sprite] = struct{}{}
+			sprites = append(sprites, sprite)
+		}
+		appendPending := func(scanQueue bool) {
+			if scanQueue {
+				for _, sprite := range s.dirtySprites {
+					add(sprite)
 				}
+			}
+			// Hidden or transient owners can have pending resources outside the queue.
+			if owner != nil && owner.needsQueryProxyUpdate() {
+				add(owner)
 			}
 		}
 
-		appendPending()
-		// Resource writes may synchronously dirty more sprites. Each sprite is
-		// prepared once, so the worklist remains bounded.
+		appendPending(true)
+		// Resource callbacks can remove one sprite and enqueue another without
+		// changing the queue length. Rescan only on actual insertions and keep
+		// each sprite's preparation bounded to once per query.
 		for i := 0; i < len(sprites); i++ {
+			before := s.dirtyEnqueues
 			sprites[i].prepareProxyForQueryOnMainThread()
-			appendPending()
+			appendPending(before != s.dirtyEnqueues)
 		}
 		// Capture transforms only after resource callbacks have completed.
 		for _, sprite := range sprites {
@@ -594,6 +600,7 @@ func (s *proxyQueue) noteProxyDirty(sprite *SpriteImpl) {
 	}
 	s.dirtySpriteIndex[sprite] = len(s.dirtySprites)
 	s.dirtySprites = append(s.dirtySprites, sprite)
+	s.dirtyEnqueues++
 }
 
 // Track sprites dirtied before they entered the active shape list.

@@ -727,6 +727,58 @@ func addFrameSyncMonitor(t *testing.T, getter *frameMonitorWaitGame) (*Monitor, 
 	return monitor, panel
 }
 
+func TestFrameSyncIdleMonitorsAdvanceWithoutTasks(t *testing.T) {
+	s, game := setupRuntimeEventGame(t)
+	clock.Start()
+	game.scene.init()
+	calls := 0
+	for range 10 {
+		game.scene.add(&Monitor{visible: true, panel: &monitorPanelSpy{}, eval: func() ui.MonitorValue {
+			calls++
+			return ui.MonitorValue{}
+		}})
+	}
+	dispatch := func(delta float64) int64 {
+		clock.Update(delta, 60)
+		var created int64
+		s.RunSync(game, func(coroutine.Thread) {
+			before := s.LastThreadID()
+			game.dispatchShapeUpdates()
+			created = s.LastThreadID() - before
+		})
+		s.Update()
+		return created
+	}
+	for range 10 {
+		if n := dispatch(1.0 / 60); n != 0 || calls != 0 {
+			t.Fatalf("idle frame created %d tasks and ran %d getters", n, calls)
+		}
+	}
+	if n := dispatch(.04); n != 10 || calls != 10 {
+		t.Fatalf("due frame created %d tasks and ran %d getters, want 10 of each", n, calls)
+	}
+	if n := dispatch(1.0 / 60); n != 0 || calls != 10 {
+		t.Fatal("due frame did not reset monitor timers")
+	}
+}
+
+func TestFrameSyncMonitorInputCanDirtyLaterMonitor(t *testing.T) {
+	_, game := setupRuntimeEventGame(t)
+	clock.Start()
+	clock.Update(1.0/60, 60)
+	panel := &monitorPanelSpy{}
+	later := &Monitor{panel: panel, eval: func() ui.MonitorValue { return ui.MonitorValue{Text: "ready"} }}
+	slider := &Monitor{visible: true, updateInput: func() bool {
+		later.Show()
+		return false
+	}}
+	game.scene.items = []Shape{slider, later}
+	withEventRegistrationBarrier(game, game.dispatchShapeUpdates)
+	if !panel.visible || panel.value.Text != "ready" || later.isDirty {
+		t.Fatal("slider input must update a later monitor in the same frame")
+	}
+}
+
 func TestFrameSyncUpdatesCustomShapesAndMonitors(t *testing.T) {
 	_, game := setupRuntimeEventGame(t)
 	calls, delta := 0, 0.0

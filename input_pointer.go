@@ -60,13 +60,13 @@ type dragProjection struct {
 }
 
 func (p *inputManager) onLeftButtonDown(point mathf.Vec2) {
-	target := p.g.findClickTarget(point)
+	target, dragTarget := p.g.findPointerTargets(point, true)
 	sprite, _ := target.(*SpriteImpl)
 	view := p.frame.dragProjection.viewportPoint(point)
 	p.drag = spriteDragState{
 		pressed:       true,
 		clickDeferred: sprite != nil && sprite.spriteState.isDraggable,
-		target:        p.g.findDragTarget(point),
+		target:        dragTarget,
 		startView:     view,
 		pressedAt:     p.g.inputClock(),
 	}
@@ -191,22 +191,37 @@ func (p *inputManager) sampleDragProjection() *dragProjection {
 }
 
 func (p *Game) findClickTarget(point mathf.Vec2) clicker {
-	for _, item := range slices.Backward(p.scene.getTempShapes()) {
-		if target, ok := item.(clicker); ok && p.pointHitsClickTarget(target, point) {
-			return target
-		}
-	}
-	return nil
+	target, _ := p.findPointerTargets(point, false)
+	return target
 }
 
-// Drag picking ignores non-draggable foreground sprites.
-func (p *Game) findDragTarget(point mathf.Vec2) *SpriteImpl {
+// Pick from front to back. A non-draggable foreground gets the click but
+// allows the first draggable sprite behind it to receive the drag.
+func (p *Game) findPointerTargets(point mathf.Vec2, includeDrag bool) (clicker, *SpriteImpl) {
+	var clicked clicker
 	for _, item := range slices.Backward(p.scene.getTempShapes()) {
-		if sprite, ok := item.(*SpriteImpl); ok && sprite.spriteState.isDraggable && p.pointHitsClickTarget(sprite, point) {
-			return sprite
+		target, ok := item.(clicker)
+		if !ok {
+			continue
+		}
+		sprite, _ := target.(*SpriteImpl)
+		if clicked != nil && (sprite == nil || !sprite.spriteState.isDraggable) {
+			continue
+		}
+		if !p.pointHitsClickTarget(target, point) {
+			continue
+		}
+		if clicked == nil {
+			clicked = target
+		}
+		if !includeDrag {
+			break
+		}
+		if sprite != nil && sprite.spriteState.isDraggable {
+			return clicked, sprite
 		}
 	}
-	return nil
+	return clicked, nil
 }
 
 func (p *Game) pointHitsClickTarget(target clicker, point mathf.Vec2) bool {
