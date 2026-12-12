@@ -611,7 +611,7 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 	sink := engineEvents{ctx: t.Context(), queue: queue}
 	lines := []int{7}
 	vars := []spxdebug.Variable{{Name: "count", Value: "1"}}
-	files := map[string][]int{"Game.spx": lines}
+	files := map[string][]int{"Game.spx": lines, "./Game.spx": {9, 3, 9}}
 	sink.Loaded(files)
 	delete(files, "Game.spx")
 	receiver := &spxdebug.Variable{Name: "this", Children: vars}
@@ -620,7 +620,7 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 	frames[0].Line = 9
 	receiver.Name = "changed"
 	lines[0], vars[0].Value = 8, "2" // backend reuses buffers before the editor reads
-	if got := (<-queue).(executableLines)["Game.spx"]; !slices.Equal(got, []int{7}) {
+	if got := (<-queue).(executableLines)["Game.spx"]; !slices.Equal(got, []int{3, 7, 9}) {
 		t.Fatalf("queued executable lines = %v", got)
 	}
 	if got := (<-queue).(spxdebug.Stop); got.Frames[0].Variables[0].Value != "1" || got.Frames[0].Receiver.Name != "this" || got.Frames[0].Receiver.Children[0].Value != "1" || got.Frames[0].Line != 7 || got.Reason != "breakpoint" {
