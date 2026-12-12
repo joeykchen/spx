@@ -23,7 +23,8 @@ const (
 )
 
 // Events receives engine output and source locations resolved against the
-// project root. Loaded replaces the full location table for the current program.
+// project root. Loaded replaces the program and invalidates its previous stop,
+// even when the new program has the same executable lines.
 // A stop is reported only once the host can resume the script.
 type Events interface {
 	Loaded(locations map[string][]int)

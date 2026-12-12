@@ -73,7 +73,7 @@ func (cmd *CmdTool) selectDebugProject(config adapter.RunConfig) error {
 	} else if config.Mode != "launch" {
 		return errors.New("use a launch request with spx debug, or attach to spx run --debug")
 	}
-	return cmd.resolveProjectPaths(project, "project")
+	return cmd.resolveProjectPaths(project, "project", true)
 }
 
 func (s *debugSession) Run(ctx, editor context.Context, config adapter.RunConfig, events adapter.Events) error {
@@ -188,7 +188,7 @@ func listenLoopback(port int) (*net.TCPListener, error) {
 
 func newDebugSessionDir() (string, error) {
 	tmp := os.TempDir()
-	dir, err := resolveDirectory(tmp)
+	dir, err := resolveDebugDirectory(tmp)
 	if err != nil {
 		return "", &os.PathError{Op: "resolve temporary directory", Path: tmp, Err: err}
 	}

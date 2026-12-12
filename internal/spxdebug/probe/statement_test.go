@@ -99,6 +99,30 @@ func main() { count(%s) }`
 	}
 }
 
+func TestForWithoutConditionHeaderScope(t *testing.T) {
+	const script = `package main
+var sink int
+func main() {
+ i := 99
+ for i := 0; ; i++ {
+  sink = i
+  if i < 2 {
+   continue
+  }
+  break
+ }
+ sink = i
+}`
+	s := breakInXGo(t, script, 5, 12)
+	for i, want := range []string{"99", "1", "2"} {
+		checkFrameValue(t, s.expectStop("main.xgo", 5, "breakpoint"), "i", want)
+		checkFrameValue(t, s.step(spxdebug.StepOver, "main.xgo", 6), "i", strconv.Itoa(i))
+		s.resume(spxdebug.Continue)
+	}
+	checkFrameValue(t, s.expectStop("main.xgo", 12, "breakpoint"), "i", "99")
+	s.continueToExit()
+}
+
 func TestObserveCallOperandsAtFirstExecutablePoint(t *testing.T) {
 	const script = `package main
 var total int

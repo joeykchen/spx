@@ -137,7 +137,7 @@ func (cmd *CmdTool) ClearBuild() error {
 
 // setupPaths resolves command paths and server options without changing cwd.
 func (cmd *CmdTool) setupPaths(dstRelDir string) error {
-	if err := cmd.resolveProjectPaths(cmd.Args.Path, dstRelDir); err != nil {
+	if err := cmd.resolveProjectPaths(cmd.Args.Path, dstRelDir, false); err != nil {
 		return err
 	}
 	info, err := os.Stat(cmd.TargetDir)

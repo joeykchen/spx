@@ -148,9 +148,10 @@ func Build(files map[string][]byte) error {
 // BuildFS builds from a borrowed file system that must remain usable while the
 // Engine can load project resources.
 func BuildFS(fsys fs.FS) error {
-	stopRunAndLock()
-	binding.release() // A rebuild also replaces a program that has never run.
+	mu.Lock()
 	defer mu.Unlock()
+	stopRunLocked()
+	binding.release() // A rebuild also replaces a program that has never run.
 
 	if ixgoCtx == nil {
 		panic("ispx: not initialized")
@@ -220,27 +221,30 @@ func Run() (exitCode int, err error) {
 
 // Shutdown requests the game to stop and waits for it to exit.
 func Shutdown() error {
-	stopRunAndLock()
-	mu.Unlock()
+	mu.Lock()
+	defer mu.Unlock()
+	stopRunLocked()
 	return nil
 }
 
-// stopRunAndLock requests exit for any active Run and returns with mu held.
-func stopRunAndLock() {
+func stopRunLocked() {
 	for {
-		mu.Lock()
 		if binding.started {
 			binding.release() // Resume a paused script before waiting for Run.
 		}
-		done := runDone
-		if done == nil {
+		if runDone == nil {
 			return
 		}
-		mu.Unlock()
-
-		engine.RequestExit(0)
-		<-done
+		waitForExitLocked(runDone)
 	}
+}
+
+func waitForExitLocked(done <-chan struct{}) {
+	// Run needs mu to close done. Restore the caller's lock even if exit panics.
+	mu.Unlock()
+	defer mu.Lock()
+	engine.RequestExit(0)
+	<-done
 }
 
 func init() {

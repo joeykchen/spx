@@ -114,7 +114,7 @@ func (cmd *CmdTool) prepareCommand(spec commandSpec, fsRelDir, dstRelDir string)
 	case noSetup:
 		return nil
 	case interpretedSetup:
-		return cmd.resolveProjectPaths(cmd.Args.Path, dstRelDir)
+		return cmd.resolveProjectPaths(cmd.Args.Path, dstRelDir, cmd.Args.ScriptDebug)
 	case pathSetup, projectSetup, webExportSetup, resourceSetup:
 		if err := cmd.setupPaths(dstRelDir); err != nil {
 			return err
