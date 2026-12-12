@@ -2018,7 +2018,9 @@ func TestLoadStageWithNativeTilemapSkipsBackdrops(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			game.tilemapMgr.applyLoadedMap(plan.tilemap)
+			if err := game.tilemapMgr.applyLoadedMap(plan.tilemap); err != nil {
+				t.Fatal(err)
+			}
 			game.applyPreparedStage(gamer, project, game.lifecycle.generation(), &plan)
 			if game.TilemapName() != "map" || parser.loadedPath != engine.ToAssetPath("tilemaps/map/tilemap.json") {
 				t.Fatalf("native tilemap name/path = %q/%q", game.TilemapName(), parser.loadedPath)
@@ -2072,6 +2074,42 @@ func TestLoadTilemapPreservesActiveMapOnReadFailure(t *testing.T) {
 	game.LoadTilemap("")
 	if game.TilemapName() != "" || parser.destroyCalls != 1 || scene.clearCalls != 2 || pen.canvasCalls != 3 {
 		t.Fatal("empty path did not unload the legacy map and refresh the canvas")
+	}
+}
+
+func TestLoadTilemapCommitsOnlyAfterNativeReplacement(t *testing.T) {
+	game := setupStageLoadTestGame(t, gameTestFS{
+		"active/tilemap.json":   `{"name":"same"}`,
+		"active/decorator.json": `{"decorators":[]}`,
+		"next/tilemap.json":     `{"name":"same"}`,
+	})
+	pen := setupSpyPenMgr(t)
+	previousScene, previousParser := pkgengine.SceneMgr, pkgengine.TilemapparserMgr
+	scene, parser := &tilemapUnloadSceneMgr{}, &gameTestTilemapparserMgr{}
+	pkgengine.SceneMgr, pkgengine.TilemapparserMgr = scene, parser
+	t.Cleanup(func() { pkgengine.SceneMgr, pkgengine.TilemapparserMgr = previousScene, previousParser })
+
+	game.LoadTilemap("active")
+	active := game.tilemapMgr
+	parser.reject = true
+	func() {
+		defer func() {
+			if got := recover(); got == nil || !strings.Contains(fmt.Sprint(got), "next/tilemap.json") {
+				t.Fatalf("native failure = %v", got)
+			}
+		}()
+		game.LoadTilemap("next")
+	}()
+	if game.TilemapName() != "active" || game.tilemapMgr.decoratorData != active.decoratorData ||
+		parser.destroyCalls != 0 || scene.clearCalls != 0 || pen.canvasCalls != 1 {
+		t.Fatal("failed native replacement changed the active scene")
+	}
+
+	parser.reject = false
+	game.LoadTilemap("next")
+	if game.TilemapName() != "next" || game.tilemapMgr.decoratorData != nil ||
+		parser.destroyCalls != 0 || scene.clearCalls != 1 || pen.canvasCalls != 2 {
+		t.Fatal("successful replacement must retire only the previous decorators and refresh the canvas")
 	}
 }
 

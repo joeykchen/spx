@@ -199,11 +199,13 @@ func (*gameTestResMgr) GetBoundFromAlpha(string) mathf.Rect2 {
 type gameTestTilemapparserMgr struct {
 	pkgengine.ITilemapparserMgr
 	loadedPath   string
+	reject       bool
 	destroyCalls int
 }
 
-func (m *gameTestTilemapparserMgr) LoadTilemap(path string) {
+func (m *gameTestTilemapparserMgr) ReplaceTilemap(path string) bool {
 	m.loadedPath = path
+	return !m.reject
 }
 
 func (m *gameTestTilemapparserMgr) DestroyAllTilemaps() { m.destroyCalls++ }

@@ -17,6 +17,7 @@
 package spx
 
 import (
+	"fmt"
 	"path"
 
 	"github.com/goplus/spbase/mathf"
@@ -52,14 +53,15 @@ func (p *Game) LoadTilemap(mapDir string) {
 	if err != nil {
 		spxlog.Panicf("Failed to load tilemap JSON file %s: %v", mapDir, err)
 	}
-	p.tilemapMgr.unloadMap()
-	p.tilemapMgr.applyLoadedMap(loaded)
+	if err := p.tilemapMgr.applyLoadedMap(loaded); err != nil {
+		spxlog.Panicf("Failed to load tilemap %s: %v", mapDir, err)
+	}
 	p.applyTilemap()
 }
 
 // UnloadTilemap unloads the currently loaded tilemap and cleans up resources.
 func (p *Game) UnloadTilemap() {
-	p.tilemapMgr.unloadMap()
+	p.tilemapMgr.publishMap(tm.LoadResult{})
 }
 
 // Tile Placement.
@@ -117,35 +119,32 @@ func (p *Game) createStaticSprite(texturePath string, pos mathf.Vec2, rot float6
 }
 
 // Loading.
-func (p *tilemapManager) applyLoadedMap(loaded tm.LoadResult) {
+func (p *tilemapManager) applyLoadedMap(loaded tm.LoadResult) error {
+	if loaded.UseNewLoader {
+		if !engine.Managers().TilemapparserMgr.ReplaceTilemap(engine.ToAssetPath(loaded.TilemapPath)) {
+			return fmt.Errorf("native tilemap loader rejected %q", loaded.TilemapPath)
+		}
+		if loaded.DecoratorErr != nil {
+			spxlog.Info("Tilemap: no decorator.json found at %s (this is OK if no decorators)", loaded.DecoratorPath)
+		}
+	}
+	p.publishMap(loaded)
+	return nil
+}
+
+func (p *tilemapManager) publishMap(loaded tm.LoadResult) {
+	// A native replacement already retired the old layers on success.
+	if p.usesNativeParser && !loaded.UseNewLoader {
+		engine.Managers().TilemapparserMgr.DestroyAllTilemaps()
+	}
+	if p.currentMap != "" {
+		engine.Managers().SceneMgr.ClearPureSprites()
+	}
 	p.mapData = loaded.Data
 	p.decoratorData = loaded.DecoratorData
 	p.usesNativeParser = loaded.UseNewLoader
 	p.tilemapDir = loaded.TilemapDir
 	p.currentMap = loaded.CurrentMap
-
-	if p.usesNativeParser {
-		engine.Managers().TilemapparserMgr.LoadTilemap(engine.ToAssetPath(loaded.TilemapPath))
-		if loaded.DecoratorErr != nil {
-			spxlog.Info("Tilemap: no decorator.json found at %s (this is OK if no decorators)", loaded.DecoratorPath)
-		}
-	}
-}
-
-// unloadMap unloads the current tilemap and cleans up resources.
-func (p *tilemapManager) unloadMap() {
-	if p.currentMap == "" {
-		return
-	}
-	if p.usesNativeParser {
-		engine.Managers().TilemapparserMgr.DestroyAllTilemaps()
-	}
-	engine.Managers().SceneMgr.ClearPureSprites()
-	p.mapData = nil
-	p.decoratorData = nil
-	p.currentMap = ""
-	p.tilemapDir = ""
-	p.usesNativeParser = false
 }
 
 func (p *tilemapManager) applyMapContents() {

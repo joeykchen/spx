@@ -1191,7 +1191,9 @@ func TestTilemapSyncsPenCanvasAfterWorldSize(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			game.tilemapMgr.applyLoadedMap(plan.tilemap)
+			if err := game.tilemapMgr.applyLoadedMap(plan.tilemap); err != nil {
+				t.Fatal(err)
+			}
 			game.setupAudioAndTilemap(project)
 		}, []string{"tiles", "canvas"}},
 		{"dynamic load", func(_ *testing.T, game *Game, path string) {
