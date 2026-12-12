@@ -17,6 +17,7 @@
 package spx
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -1124,6 +1125,83 @@ func TestColorQueryIncludesReentrantSceneChanges(t *testing.T) {
 	}
 	if len(game.scene.proxies.dirtySprites) != 0 || sprite.needsProxyUpdate() {
 		t.Fatal("color query left the reentrant scene change pending")
+	}
+}
+
+func TestColorQueryTracksQueueReplacementDuringPreparation(t *testing.T) {
+	sprite, later, mgr := setupPreparedResourceSync(t)
+	game := sprite.g
+	game.flushSpriteProxyChanges(game.scene.items)
+	added := newTouchingTestSprite("added", 0, 0, 3)
+	added.g = game
+	added.runtimeState.isCostumeDirty = false
+	game.scene.add(added)
+
+	later.runtimeState.isCostumeDirty = true
+	later.markProxyDirty()
+	sprite.SetXpos(42)
+	later.runtimeState.proxy.OnFramesSetChangedEvent.Subscribe(func() {
+		// Committing one entry and adding another leaves the queue length unchanged.
+		sprite.syncProxyForQuery()
+		added.SetXpos(55)
+	})
+	var queried float64
+	mgr.onColorCollision = func() { queried = mgr.positions[3].X }
+	later.TouchingColor__0(Color{})
+	if queried != 55 || mgr.setTransformCalls[3] != 1 {
+		t.Fatalf("new target position = %v, submissions = %d, want 55 and 1", queried, mgr.setTransformCalls[3])
+	}
+}
+
+func TestColorQueryRechecksOwnerWithoutEnqueue(t *testing.T) {
+	owner, later, mgr := setupPreparedResourceSync(t)
+	game := owner.g
+	game.flushSpriteProxyChanges(game.scene.items)
+	later.runtimeState.isCostumeDirty = true
+	later.markProxyDirty()
+	later.runtimeState.proxy.OnFramesSetChangedEvent.Subscribe(func() {
+		// Animation fallback can select a costume without a transform write.
+		owner.goSetCostume(1)
+	})
+	mgr.expectedTexturePaths[1] = internalengine.ToAssetPath(owner.costumes[1].path)
+	if !owner.TouchingColor__0(Color{}) {
+		t.Fatal("color query used the owner's previous costume after a resource callback")
+	}
+}
+
+// Mark the whole scene dirty and query once, using the fake manager to isolate
+// Go synchronization from native pixel sampling.
+func BenchmarkColorQueryDirtySprites(b *testing.B) {
+	for _, count := range []int{1, 30, 100, 150, 300} {
+		b.Run(fmt.Sprintf("sprites=%d", count), func(b *testing.B) {
+			mgr := newTouchingSyncSpriteMgr()
+			installTouchingSyncSpriteMgr(b, mgr)
+			game := &Game{}
+			game.scene.init()
+			sprites := make([]*SpriteImpl, count)
+			for i := range sprites {
+				sp := newTouchingTestSprite("target", 0, 0, int64(i+1))
+				sp.g = game
+				game.scene.add(sp)
+				sprites[i] = sp
+			}
+			query := func() {
+				for _, sp := range sprites {
+					sp.markProxyDirty()
+				}
+				sprites[0].TouchingColor__0(Color{})
+			}
+			query() // Warm the proxies and manager maps.
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				query()
+			}
+			b.StopTimer()
+			if len(game.scene.proxies.dirtySprites) != 0 || mgr.setTransformCalls[1] != b.N+1 {
+				b.Fatal("color query did not synchronize all transforms")
+			}
+		})
 	}
 }
 
