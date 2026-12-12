@@ -86,6 +86,12 @@ type proxyDeletion struct {
 	proxy  *engine.Sprite
 }
 
+func (d proxyDeletion) stillLive() bool {
+	// A rebuild may detach a proxy before its native deletion is submitted.
+	// Only follow the detached proxy if the registry still owns that exact ID.
+	return d.sprite.runtimeState.proxy == d.proxy || engine.GetSprite(d.proxy.Id) == d.proxy
+}
+
 // proxyQueue retains dirty sprites and deletions until their batch commits.
 type proxyQueue struct {
 	dirtySprites      []*SpriteImpl
@@ -321,6 +327,11 @@ func (p *SpriteImpl) prepareProxyUpdate() {
 }
 
 func (p *SpriteImpl) collectProxyUpdate(buffer *engine.SpriteSyncBuffer) proxyChange {
+	// Resource callbacks may have reordered a sprite prepared earlier.
+	if p.runtimeState.isLayerDirty && p.Visible() && p.runtimeState.proxy != nil && !p.isDestroyed() {
+		p.applyLayerUpdate()
+		p.retireCleanProxy()
+	}
 	if !p.needsProxyUpdate() {
 		return proxyChange{}
 	}
@@ -441,7 +452,7 @@ func (s *proxyQueue) hidePendingDeletes() {
 	for s.hiddenDeletes < len(s.destroyItems) {
 		item := s.destroyItems[s.hiddenDeletes]
 		s.hiddenDeletes++
-		if item.sprite.runtimeState.proxy == item.proxy {
+		if item.stillLive() {
 			item.proxy.SetVisible(false)
 		}
 		confirmed = s.hiddenDeletes
@@ -631,7 +642,7 @@ func (s *proxyQueue) collectProxyChanges(items []Shape, buffer *engine.SpriteSyn
 	// Keep deletion requests pending until this batch commits.
 	batch.destroyCount = len(s.destroyItems)
 	for _, item := range s.destroyItems {
-		if item.sprite.runtimeState.proxy != item.proxy {
+		if !item.stillLive() {
 			continue
 		}
 		buffer.AddDelete(item.proxy.Id)

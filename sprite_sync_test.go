@@ -1491,7 +1491,7 @@ func TestColorQueryHidesDeletionQueuedByTextureCallback(t *testing.T) {
 	receiver.TouchingColor__1(Color{}, Color{})
 }
 
-func TestColorQueryIgnoresReplacedDeletionProxy(t *testing.T) {
+func TestColorQueryDeletesOnlyTheDetachedProxy(t *testing.T) {
 	receiver, target, mgr := setupPreparedResourceSync(t)
 	game := receiver.g
 	game.flushSpriteProxyChanges(game.scene.items)
@@ -1503,6 +1503,25 @@ func TestColorQueryIgnoresReplacedDeletionProxy(t *testing.T) {
 	game.flushSpriteProxyChanges(game.scene.items)
 	if mgr.setVisibleCalls[3] != 0 || target.runtimeState.proxy != replacement {
 		t.Fatal("old deletion hid or destroyed the replacement proxy")
+	}
+	if mgr.setVisibleCalls[2] != 1 || !slices.Equal(batchDeleteIDs(game.syncBuffer.Serialize()), []float32{2}) {
+		t.Fatal("detached proxy was still registered but not hidden and deleted")
+	}
+}
+
+func TestColorQueryIgnoresReusedDeletionID(t *testing.T) {
+	receiver, target, mgr := setupPreparedResourceSync(t)
+	game := receiver.g
+	game.flushSpriteProxyChanges(game.scene.items)
+	game.scene.removeShape(target)
+	replacement := &engine.Sprite{}
+	replacement.Id = 2
+	target.runtimeState.proxy = replacement
+	pkgengine.Sprites()[2] = replacement
+	receiver.TouchingColor__0(Color{})
+	game.flushSpriteProxyChanges(game.scene.items)
+	if mgr.setVisibleCalls[2] != 0 || target.runtimeState.proxy != replacement || len(game.syncBuffer.Serialize()) != 0 {
+		t.Fatal("stale deletion affected a replacement with a reused ID")
 	}
 }
 
@@ -1563,6 +1582,9 @@ func TestColorQuerySeesLayersChangedByTextureCallback(t *testing.T) {
 			})
 			if frame {
 				game.flushSpriteProxyChanges(game.scene.getTempShapes())
+				if mgr.layers[1] != 2 || mgr.layers[2] != 1 {
+					t.Fatalf("layers before color query = %v, want 2 and 1", mgr.layers)
+				}
 			}
 			mgr.onColorCollision = func() {
 				if mgr.layers[1] != 2 || mgr.layers[2] != 1 {
