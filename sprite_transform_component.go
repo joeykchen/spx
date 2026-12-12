@@ -27,9 +27,6 @@ import (
 )
 
 const (
-	// minSpeed is the minimum allowed speed value to prevent division by zero.
-	minSpeed = 0.001
-
 	// missingTargetDistance is Scratch's sentinel for an unresolved target.
 	missingTargetDistance = 10_000
 
@@ -121,38 +118,42 @@ func (t *transformComponent) glideToTarget(target Target, secs float64) {
 	t.glide(x, y, secs)
 }
 
-func (t *transformComponent) step(step, speed float64, animation SpriteAnimationName) {
+func (t *transformComponent) motionAnimation(state string, name SpriteAnimationName) (SpriteAnimationName, *coreproject.AniConfig) {
+	animation := t.sprite.animation()
+	if name == "" {
+		name = animation.getStateAnimName(state)
+	}
+	config, _ := animation.getAnimation(name)
+	return name, config
+}
+
+func (t *transformComponent) step(step float64, opts MotionOptions) {
 	dirSin, dirCos := math.Sincos(toRadian(t.direction))
 	diff := mathf.NewVec2(step*dirSin, step*dirCos)
 	to := mathf.NewVec2(t.x, t.y).Add(diff)
-	t.stepToPos(to.X, to.Y, speed, animation)
+	t.stepToPos(to.X, to.Y, opts)
 }
 
-func (t *transformComponent) stepToPos(x, y, speed float64, animation SpriteAnimationName) {
-	if animation == "" {
-		animation = t.sprite.animation().getStateAnimName(StateStep)
-	}
-
-	ani, ok := t.sprite.animation().getAnimation(animation)
-	if !ok {
+func (t *transformComponent) stepToPos(x, y float64, opts MotionOptions) {
+	name, config := t.motionAnimation(StateStep, opts.Animation)
+	if config == nil {
 		t.setPosition(x, y)
 		return
 	}
 
 	from := mathf.NewVec2(t.x, t.y)
 	to := mathf.NewVec2(x, y)
-	speed = math.Max(speed, minSpeed)
-	duration := from.DistanceTo(to) * ani.StepDuration / speed
-	t.sprite.animation().doTween(animation, ani, tweenParams{
+	duration := from.DistanceTo(to) * config.StepDuration / opts.Speed
+	t.sprite.animation().doTween(name, config, tweenParams{
 		aniType:  coreproject.AniTypeMove,
 		duration: duration,
-		speed:    speed,
+		speed:    opts.Speed,
 		moveFrom: from,
 		moveTo:   to,
 	})
 }
 
-func (t *transformComponent) stepToTarget(target Target, speed float64, animation SpriteAnimationName) {
+func (t *transformComponent) stepToTarget(target Target, opts MotionOptions) {
 	if isDebugInstrEnabled() {
 		spxlog.Debug("Goto: sprite=%s, target=%v", t.sprite.name, target)
 	}
@@ -160,7 +161,7 @@ func (t *transformComponent) stepToTarget(target Target, speed float64, animatio
 	if !ok {
 		return
 	}
-	t.stepToPos(x, y, speed, animation)
+	t.stepToPos(x, y, opts)
 }
 
 func (t *transformComponent) setSize(size float64) {
@@ -368,35 +369,35 @@ func (t *transformComponent) setRotationStyle(style RotationStyle) {
 	t.sprite.markProxyDirty()
 }
 
-func (t *transformComponent) turn(delta Direction, speed float64, animation SpriteAnimationName) {
+func (t *transformComponent) turn(delta Direction, opts MotionOptions) {
 	from := t.direction
 	to := t.direction + delta
-	t.doTurnAnimation(from, to, speed, animation, func() {
+	t.doTurnAnimation(from, to, opts, func() {
 		if t.changeHeading(delta) && isDebugInstrEnabled() {
 			spxlog.Debug("Turn: sprite=%s, delta=%v", t.sprite.name, delta)
 		}
 	})
 }
 
-func (t *transformComponent) turnTo(target any, speed float64, animation SpriteAnimationName) {
+func (t *transformComponent) turnTo(target Target, opts MotionOptions) {
 	targetDirection, ok := t.resolveTargetDirection(target)
 	if !ok {
 		return
 	}
 	fromAngle, toAngle := normalizeAngleRange(t.direction, targetDirection)
 
-	t.doTurnAnimation(fromAngle, toAngle, speed, animation, func() {
+	t.doTurnAnimation(fromAngle, toAngle, opts, func() {
 		if t.setHeading(targetDirection) && isDebugInstrEnabled() {
 			spxlog.Debug("TurnTo: sprite=%s, target=%v", t.sprite.name, target)
 		}
 	})
 }
 
-func (t *transformComponent) turnToPos(x, y, speed float64, animation SpriteAnimationName) {
+func (t *transformComponent) turnToPos(x, y float64, opts MotionOptions) {
 	targetAngle := t.headingToPosition(x, y)
 	fromAngle, toAngle := normalizeAngleRange(t.direction, targetAngle)
 
-	t.doTurnAnimation(fromAngle, toAngle, speed, animation, func() {
+	t.doTurnAnimation(fromAngle, toAngle, opts, func() {
 		if t.setHeading(targetAngle) && isDebugInstrEnabled() {
 			spxlog.Debug("TurnToPos: sprite=%s, x=%v, y=%v", t.sprite.name, x, y)
 		}
@@ -457,30 +458,24 @@ func (t *transformComponent) headingToPosition(x, y float64) float64 {
 
 func (t *transformComponent) doTurnAnimation(
 	from, to float64,
-	speed float64,
-	animation SpriteAnimationName,
+	opts MotionOptions,
 	fallback func(),
 ) {
 	absDelta := math.Abs(from - to)
 	if math.IsNaN(absDelta) || math.IsInf(absDelta, 0) {
 		return
 	}
-	if animation == "" {
-		animation = t.sprite.animation().getStateAnimName(StateTurn)
-	}
-
-	ani, ok := t.sprite.animation().getAnimation(animation)
-	if !ok {
+	name, config := t.motionAnimation(StateTurn, opts.Animation)
+	if config == nil {
 		fallback()
 		return
 	}
 
-	speed = math.Max(speed, minSpeed)
-	duration := ani.TurnToDuration / fullCircleDegrees * absDelta / speed
-	t.sprite.animation().doTween(animation, ani, tweenParams{
+	duration := config.TurnToDuration / fullCircleDegrees * absDelta / opts.Speed
+	t.sprite.animation().doTween(name, config, tweenParams{
 		aniType:  coreproject.AniTypeTurn,
 		duration: duration,
-		speed:    speed,
+		speed:    opts.Speed,
 		turnFrom: from,
 		turnTo:   to,
 	})

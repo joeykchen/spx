@@ -338,6 +338,29 @@ onCond score >= 3, => {
 	}
 }
 
+func TestBuildSpriteMotionOverloads(t *testing.T) {
+	initTestInterpreter(t)
+	if err := Build(map[string][]byte{
+		"main.spx": []byte(""),
+		"Mover.spx": []byte(`step 10
+stepTo "Other", 2, "walk"
+stepTo 10, 20, 0
+stepToWith "Other", speed = 2
+stepToWith 10, 20, animation = "walk"
+turn 45, 2
+turnTo Mouse, 0, "spin"
+turnToWith 90, speed = 2
+turnToWith "Other", animation = "spin"
+turnToWith 10, 20, speed = 2
+var actor Sprite = this
+actor.stepToWith 10, 20, speed = 2
+actor.turnToWith "Other", speed = 2
+`),
+	}); err != nil {
+		t.Fatalf("build positional and named motion arguments: %v", err)
+	}
+}
+
 func TestBuildSpriteDragMode(t *testing.T) {
 	initTestInterpreter(t)
 	if err := Build(map[string][]byte{
