@@ -23,10 +23,8 @@ type debugTestEvents struct {
 }
 
 func (e debugTestEvents) Loaded(locations map[string][]int) { e.location <- locations }
-func (e debugTestEvents) Stopped(stop Stop) {
-	e.stop <- stop
-}
-func (e debugTestEvents) Output(string, string) {}
+func (e debugTestEvents) Stopped(stop Stop)                 { e.stop <- stop }
+func (e debugTestEvents) Output(string, string)             {}
 
 func bridgeListener(t *testing.T) *net.TCPListener {
 	t.Helper()
@@ -61,6 +59,16 @@ func readBridgeMessage(t *testing.T, dec *json.Decoder, kind string) Message {
 	return msg
 }
 
+func startBridgeExchange(t *testing.T, c *Controller, host net.Conn, project string, events Events) <-chan error {
+	session := &bridgeSession{project: project, events: events, supportsStep: true}
+	done := make(chan error, 1)
+	go func() {
+		defer host.Close()
+		done <- c.exchange(t.Context(), t.Context(), host, json.NewDecoder(host), session)
+	}()
+	return done
+}
+
 // The editor can revise its breakpoints and immediately resume a paused game.
 // The bridge must see the new snapshot before it receives "continue".
 func TestDebugBridgeUpdatesBeforeResume(t *testing.T) {
@@ -75,10 +83,7 @@ func TestDebugBridgeUpdatesBeforeResume(t *testing.T) {
 	defer engine.Close()
 	_ = engine.SetDeadline(time.Now().Add(5 * time.Second))
 	events := debugTestEvents{make(chan map[string][]int, 1), make(chan Stop, 1)}
-	done := make(chan error, 1)
-	go func() {
-		done <- s.exchange(t.Context(), t.Context(), host, json.NewDecoder(host), project, events, true)
-	}()
+	done := startBridgeExchange(t, &s, host, project, events)
 	in, out := json.NewDecoder(engine), json.NewEncoder(engine)
 	start := readBridgeMessage(t, in, Breakpoints)
 	if len(start.Breakpoints) != 1 || !slices.Equal(start.Breakpoints["Calf.spx"], []int{5}) {
@@ -328,18 +333,13 @@ func TestControllerKeepsActiveBridge(t *testing.T) {
 		project := t.TempDir()
 		host, engine := net.Pipe()
 		defer engine.Close()
-		done := make(chan error, 1)
-		go func() {
-			defer host.Close()
-			done <- c.exchange(t.Context(), t.Context(), host, json.NewDecoder(host), project, nil, true)
-		}()
+		done := startBridgeExchange(t, &c, host, project, nil)
 		dec := json.NewDecoder(engine)
 		readBridgeMessage(t, dec, Breakpoints)
 
 		other, peer := net.Pipe()
-		defer other.Close()
 		defer peer.Close()
-		if err := c.exchange(t.Context(), t.Context(), other, json.NewDecoder(other), project, nil, true); err == nil {
+		if err := <-startBridgeExchange(t, &c, other, project, nil); err == nil {
 			t.Fatal("replaced an active engine")
 		}
 
@@ -363,8 +363,12 @@ func TestControllerKeepsActiveBridge(t *testing.T) {
 }
 
 func TestControllerReportsBrokenCommandStream(t *testing.T) {
-	for _, phase := range []string{"initial snapshot", "update", "resume"} {
-		t.Run(phase, func(t *testing.T) {
+	for _, tc := range []struct{ name, command string }{
+		{"initial snapshot", ""},
+		{"update", Breakpoints},
+		{"resume", Continue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ln := bridgeListener(t)
 			engine, err := net.DialTCP("tcp4", nil, ln.Addr().(*net.TCPAddr))
 			if err != nil {
@@ -382,19 +386,18 @@ func TestControllerReportsBrokenCommandStream(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if phase == "initial snapshot" {
+			if tc.command == "" {
 				closeWriter()
 			}
 			root := t.TempDir()
 			var c Controller
-			done := make(chan error, 1)
-			go func() { done <- c.exchange(t.Context(), t.Context(), host, json.NewDecoder(host), root, nil, true) }()
-			if phase != "initial snapshot" {
+			done := startBridgeExchange(t, &c, host, root, nil)
+			if tc.command != "" {
 				readBridgeMessage(t, json.NewDecoder(engine), Breakpoints)
 				closeWriter()
-				if phase == "update" {
+				if tc.command == Breakpoints {
 					c.SetBreakpoints(filepath.Join(root, "Game.spx"), []int{3})
-				} else if err := c.Resume(Continue); err != nil {
+				} else if err := c.Resume(tc.command); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -54,3 +54,26 @@ func (c *DAPClient) ReadSuccess() dap.Message {
 	}
 	return msg
 }
+
+func (c *DAPClient) Continue(threadID int) {
+	c.t.Helper()
+	c.Send("continue", dap.ContinueArguments{ThreadId: threadID})
+	_ = c.ReadSuccess().(*dap.ContinueResponse)
+}
+
+func (c *DAPClient) Disconnect(args any) {
+	c.t.Helper()
+	seq := c.Send("disconnect", args)
+	if res := c.ReadSuccess().(*dap.DisconnectResponse); res.RequestSeq != seq {
+		c.t.Fatalf("disconnect response = %+v, want request %d", res, seq)
+	}
+}
+
+// ExpectExit checks the last two events after any output has been consumed.
+func (c *DAPClient) ExpectExit(code int) {
+	c.t.Helper()
+	if got := c.ReadSuccess().(*dap.ExitedEvent).Body.ExitCode; got != code {
+		c.t.Fatalf("engine exit = %d, want %d", got, code)
+	}
+	_ = c.ReadSuccess().(*dap.TerminatedEvent)
+}

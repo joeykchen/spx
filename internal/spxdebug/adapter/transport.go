@@ -15,8 +15,6 @@ import (
 
 const disconnectGrace = 2 * time.Second
 
-// DAP clients may send implementation-specific requests. Preserve their
-// sequence and command so the session can reject them and keep reading.
 type incoming struct {
 	request           dap.RequestMessage
 	terminateDebuggee *bool
@@ -51,34 +49,43 @@ func outputEvent(category, text string) *dap.OutputEvent {
 	return &dap.OutputEvent{Body: dap.OutputEventBody{Category: category, Output: text}}
 }
 
+func readRequest(r *bufio.Reader) incoming {
+	data, err := dap.ReadBaseMessage(r)
+	if err != nil {
+		return incoming{err: err}
+	}
+	msg, err := dap.DecodeProtocolMessage(data)
+	var unknown *dap.DecodeProtocolMessageFieldError
+	if errors.As(err, &unknown) && unknown.SubType == "Request" && unknown.FieldName == "command" {
+		// Preserve the sequence and command so the session can reject an
+		// implementation-specific request and keep reading.
+		return incoming{request: &dap.Request{
+			ProtocolMessage: dap.ProtocolMessage{Type: "request", Seq: unknown.Seq},
+			Command:         unknown.FieldValue,
+		}}
+	}
+	req, _ := msg.(dap.RequestMessage)
+	input := incoming{request: req, err: err}
+	if _, ok := req.(*dap.DisconnectRequest); ok {
+		// go-dap stores this optional argument as a bool. Preserve an
+		// explicit false so launch and attach can have different defaults.
+		var d struct {
+			Arguments struct{ TerminateDebuggee *bool }
+		}
+		if err := json.Unmarshal(data, &d); err != nil {
+			input.err = err
+		}
+		input.terminateDebuggee = d.Arguments.TerminateDebuggee
+	}
+	return input
+}
+
 func readRequests(ctx context.Context, cancel context.CancelCauseFunc, in io.Reader, requests chan<- incoming) {
 	r := bufio.NewReader(in)
 	for ctx.Err() == nil {
-		data, err := dap.ReadBaseMessage(r)
-		var msg dap.Message
-		if err == nil {
-			msg, err = dap.DecodeProtocolMessage(data)
-		}
-		var unknown *dap.DecodeProtocolMessageFieldError
-		if errors.As(err, &unknown) && unknown.SubType == "Request" && unknown.FieldName == "command" {
-			msg = &dap.Request{ProtocolMessage: dap.ProtocolMessage{Type: "request", Seq: unknown.Seq}, Command: unknown.FieldValue}
-			err = nil
-		}
-		req, ok := msg.(dap.RequestMessage)
-		if err == nil && !ok {
-			continue
-		}
-		input := incoming{request: req, err: err}
-		if _, ok := req.(*dap.DisconnectRequest); ok {
-			// go-dap stores this optional argument as a bool. Preserve an
-			// explicit false so launch and attach can have different defaults.
-			var d struct {
-				Arguments struct{ TerminateDebuggee *bool }
-			}
-			if err := json.Unmarshal(data, &d); err != nil {
-				input.err = err
-			}
-			input.terminateDebuggee = d.Arguments.TerminateDebuggee
+		input := readRequest(r)
+		if input.request == nil && input.err == nil {
+			continue // Only requests need a response.
 		}
 		if input.err != nil {
 			// A half-closed input still permits the editor to read the last

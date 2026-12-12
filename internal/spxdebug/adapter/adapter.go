@@ -45,22 +45,24 @@ type Events interface {
 }
 
 type session struct {
-	backend                 Backend
-	write                   func(dap.Message) error
-	run                     *engineRun
-	seq                     int
-	writeErr                error
-	config                  RunConfig
-	editorProject           string
-	defaultProject          string
-	pendingStart            *dap.Request // launch, attach or restart awaiting a process
+	backend  Backend
+	write    func(dap.Message) error
+	seq      int
+	writeErr error
+
 	initialized             bool
 	lineOffset, firstColumn int
-	nextBreakpoint          int
-	breakpoints             map[string]fileBreakpoints // keyed by engine path
-	locations               executableLines            // nil until the current program is bound
-	nextHandle              int
-	stopped                 *inspection
+	defaultProject          string
+	editorProject           string
+	config                  RunConfig
+	pendingStart            *dap.Request // launch, attach or restart awaiting a process
+	run                     *engineRun
+
+	nextBreakpoint int
+	breakpoints    map[string]fileBreakpoints // keyed by engine path
+	locations      executableLines            // nil until the current program is bound
+	nextHandle     int
+	stopped        *inspection
 }
 
 // Each run owns its event queue. Cancellation may produce final output and an
@@ -123,10 +125,13 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, defaultProject stri
 	}
 	transport, cancel := context.WithCancelCause(ctx)
 	write, finishWrites := messageWriter(transport, out)
-	s := session{backend: backend, write: write, run: &engineRun{}, defaultProject: project, firstColumn: 1, breakpoints: make(map[string]fileBreakpoints)}
+	s := session{
+		backend: backend, write: write, run: &engineRun{},
+		defaultProject: project, firstColumn: 1,
+		breakpoints: make(map[string]fileBreakpoints),
+	}
 	s.setProject(project)
 	var terminateOnDisconnect *bool
-	var disconnectTimer *time.Timer
 	// A client that stops reading can leave a response blocked in Write.
 	// Interrupt both sides of a closable transport on external cancellation.
 	closeTransport := func() {
@@ -139,9 +144,6 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, defaultProject stri
 	}
 	unblock := context.AfterFunc(ctx, closeTransport)
 	defer func() {
-		if disconnectTimer != nil {
-			disconnectTimer.Stop()
-		}
 		unblock()
 		if cause := context.Cause(transport); cause != nil {
 			result = cause
@@ -172,28 +174,39 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, defaultProject stri
 			return err
 		}
 	}
-	requests := make(chan incoming)
-	go readRequests(transport, cancel, stream, requests)
+	terminateOnDisconnect, result = s.eventLoop(ctx, transport, cancel, stream)
+	return result
+}
 
+// The game belongs to ctx, so closing the editor transport can leave it running.
+// A nil disconnect preference keeps the default for launch or attach.
+func (s *session) eventLoop(ctx, transport context.Context, cancel context.CancelCauseFunc, in io.Reader) (*bool, error) {
+	requests := make(chan incoming)
+	go readRequests(transport, cancel, in, requests)
+	var disconnectTimer *time.Timer
+	defer func() {
+		if disconnectTimer != nil {
+			disconnectTimer.Stop()
+		}
+	}()
 	for s.writeErr == nil {
 		select {
 		case <-transport.Done():
-			return context.Cause(transport)
+			return nil, context.Cause(transport)
 		case input := <-requests:
 			if errors.Is(input.err, io.EOF) {
-				return nil
+				return nil, nil
 			}
 			if input.err != nil {
-				return input.err
+				return nil, input.err
 			}
 			if q, ok := input.request.(*dap.DisconnectRequest); ok {
-				terminateOnDisconnect = input.terminateDebuggee
 				defer cancelAfterGrace(cancel, io.EOF).Stop()
 				if s.pendingStart != nil {
 					s.reject(s.pendingStart, "Disconnected before the engine started")
 				}
 				s.respond(q, &dap.DisconnectResponse{})
-				return s.writeErr
+				return input.terminateDebuggee, s.writeErr
 			}
 			s.handleRequest(ctx, input.request)
 			if disconnectTimer != nil && s.run.queue != nil {
@@ -212,7 +225,7 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, defaultProject stri
 			s.reportExit()
 		}
 	}
-	return s.writeErr
+	return nil, s.writeErr
 }
 
 func (s *session) startEngine(ctx context.Context) {

@@ -113,13 +113,7 @@ func (s *debugSession) Run(ctx, editor context.Context, config adapter.RunConfig
 	}
 	name := filepath.Base(engine.Path)
 	if config.NoDebug {
-		// An outer debug session may have passed its probe settings to this CLI.
-		engine.Env = append(engine.Env, spxdebug.AddrEnv+"=", spxdebug.TokenEnv+"=")
-		if err := startEngineProcess(engine); err != nil {
-			return err
-		}
-		events.ProcessStarted(name, engine.Process.Pid, "")
-		return waitEngine(engine)
+		return runWithoutProbe(engine, name, events)
 	}
 	listener, err := listenLoopback(0)
 	if err != nil {
@@ -139,17 +133,7 @@ func (s *debugSession) Run(ctx, editor context.Context, config adapter.RunConfig
 	// Remind the editor when startup is slow. The game may be stopped in Go
 	// before its interpreter can connect.
 	_ = listener.SetDeadline(time.Now().Add(debugConnectNotice))
-	// Wait and the bridge can finish in either order. Closing the listener
-	// wakes Accept without discarding messages queued on an authenticated socket.
-	exited := make(chan error)
-	go func() {
-		err := waitEngine(engine)
-		listener.Close()
-		// Bound the drain even if another process inherited the bridge socket.
-		drain := time.AfterFunc(debugExitGrace, stopEngine)
-		exited <- err
-		drain.Stop()
-	}()
+	exited := watchEngineExit(engine, listener, stopEngine)
 	connected, wireErr := s.Serve(engineCtx, editor, listener, token, cmd.TargetDir, events)
 	if editor.Err() != nil {
 		return <-exited // The terminal still owns the detached game.

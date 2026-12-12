@@ -74,3 +74,10 @@ func (b *debuggerBinding) publish(debugger ScriptDebugger, source []byte, pkg *s
 		*b = debuggerBinding{unbind: d.Unbind}
 	}
 }
+
+func (b *debuggerBinding) release() {
+	if b.unbind != nil {
+		b.unbind()
+		*b = debuggerBinding{}
+	}
+}

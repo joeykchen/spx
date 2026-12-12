@@ -24,6 +24,24 @@ func (b *breakpointBackend) SetBreakpoints(path string, lines []int) {
 	b.lines[path] = slices.Clone(lines)
 }
 
+func newBreakpointSession(project string) (*session, *breakpointBackend) {
+	b := &breakpointBackend{lines: make(map[string][]int)}
+	s := &session{
+		backend: b, write: recordMessages(io.Discard),
+		config:      RunConfig{Mode: "launch"},
+		breakpoints: make(map[string]fileBreakpoints),
+	}
+	s.setProject(project)
+	return s, b
+}
+
+func symlink(t *testing.T, target, name string) {
+	t.Helper()
+	if err := os.Symlink(target, name); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+}
+
 func setEditorBreakpoints(t *testing.T, s *session, path string, lines ...int) []dap.Breakpoint {
 	t.Helper()
 	msg := requestResponse(t, s, &dap.SetBreakpointsRequest{
@@ -36,15 +54,13 @@ func setEditorBreakpoints(t *testing.T, s *session, path string, lines ...int) [
 func TestSetBreakpointsKeepsOnlyDistinctUnconditionalLines(t *testing.T) {
 	root := realDir(t.TempDir())
 	path := filepath.Join(root, "Game.spx")
-	b := &breakpointBackend{lines: make(map[string][]int)}
-	s := session{backend: b, config: RunConfig{Mode: "launch"}, breakpoints: make(map[string]fileBreakpoints)}
-	s.setProject(root)
+	s, b := newBreakpointSession(root)
 	s.setLocations(executableLines{path: {3, 4}})
 	requested := []dap.SourceBreakpoint{
 		{Line: 3}, {Line: 3}, {Line: 0},
 		{Line: 4, Condition: "flag"}, {Line: 4, HitCondition: "2"}, {Line: 4, LogMessage: "hit"},
 	}
-	msg := requestResponse(t, &s, &dap.SetBreakpointsRequest{Request: dap.Request{Command: "setBreakpoints"},
+	msg := requestResponse(t, s, &dap.SetBreakpointsRequest{Request: dap.Request{Command: "setBreakpoints"},
 		Arguments: dap.SetBreakpointsArguments{Source: source(path), Breakpoints: requested},
 	})
 	points := msg.(*dap.SetBreakpointsResponse).Body.Breakpoints
@@ -67,23 +83,15 @@ func TestFileAliasBreakpoints(t *testing.T) {
 	if err := os.WriteFile(script, []byte("source"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	link := func(target, name string) {
-		t.Helper()
-		if err := os.Symlink(target, name); err != nil {
-			t.Skipf("symlink unavailable: %v", err)
-		}
-	}
 	// XGo compiles these two directory entries as distinct sprite classes.
 	internal := filepath.Join(root, "Bull.spx")
-	link("Calf.spx", internal)
+	symlink(t, "Calf.spx", internal)
 	first := filepath.Join(external, "one.spx")
 	second := filepath.Join(external, "two.spx")
-	link(internal, first)
-	link("one.spx", second)
+	symlink(t, internal, first)
+	symlink(t, "one.spx", second)
 
-	b := &breakpointBackend{lines: make(map[string][]int)}
-	s := &session{write: recordMessages(io.Discard), backend: b, config: RunConfig{Mode: "launch"}, breakpoints: make(map[string]fileBreakpoints)}
-	s.setProject(root)
+	s, b := newBreakpointSession(root)
 	// A file opened from outside the project maps to the parser's Bull.spx.
 	a := setEditorBreakpoints(t, s, first, 3, 5)
 	c := setEditorBreakpoints(t, s, second, 5, 6)
@@ -117,7 +125,7 @@ func TestFileAliasBreakpoints(t *testing.T) {
 	if err := os.Remove(second); err != nil {
 		t.Fatal(err)
 	}
-	link(script, second)
+	symlink(t, script, second)
 	setEditorBreakpoints(t, s, second, 8)
 	if len(b.lines[internal]) != 0 || !slices.Equal(b.lines[script], []int{8, 9}) {
 		t.Fatalf("retargeted alias: %v", b.lines)
@@ -128,7 +136,7 @@ func TestFileAliasBreakpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	escape := filepath.Join(root, "Escape.spx")
-	link(outside, escape)
+	symlink(t, outside, escape)
 	for _, path := range []string{outside, escape} {
 		if bp := setEditorBreakpoints(t, s, path, 12)[0]; bp.Verified || bp.Id != 0 || bp.Message == "" {
 			t.Fatalf("external source %+v", bp)
@@ -181,9 +189,7 @@ func TestBreakpointPathBrokenLinks(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, target string }{{"Cycle.spx", "Cycle.spx"}, {"Broken.spx", "absent.spx"}, {"Parent.spx", filepath.FromSlash("absent/../target.spx")}} {
 		path := filepath.Join(root, tc.name)
-		if err := os.Symlink(tc.target, path); err != nil {
-			t.Skipf("symlink unavailable: %v", err)
-		}
+		symlink(t, tc.target, path)
 		if got, inside := s.breakpointPath(path); inside {
 			t.Fatalf("broken link %s resolved to %s", path, got)
 		}
@@ -199,18 +205,12 @@ func TestBreakpointPathThroughLinkBeforeParent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, "source.txt"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	link := func(target, name string) {
-		t.Helper()
-		if err := os.Symlink(target, name); err != nil {
-			t.Skipf("symlink unavailable: %v", err)
-		}
-	}
 	script := filepath.Join(project, "Calf.spx")
-	link("source.txt", script)
-	link(subdir, filepath.Join(outside, "jump"))
+	symlink(t, "source.txt", script)
+	symlink(t, subdir, filepath.Join(outside, "jump"))
 	target := filepath.FromSlash("jump/../Calf.spx")
 	editor := filepath.Join(outside, "Editor.spx")
-	link(target, editor)
+	symlink(t, target, editor)
 	s := &session{}
 	s.setProject(project)
 	for _, path := range []string{editor, outside + string(filepath.Separator) + target} {
@@ -223,8 +223,7 @@ func TestBreakpointPathThroughLinkBeforeParent(t *testing.T) {
 func TestRebindReplacesAllExecutableLines(t *testing.T) {
 	root := realDir(t.TempDir())
 	a, b, empty := filepath.Join(root, "A.spx"), filepath.Join(root, "B.spx"), filepath.Join(root, "Empty.spx")
-	s := &session{write: recordMessages(io.Discard), backend: &breakpointBackend{lines: make(map[string][]int)}, config: RunConfig{Mode: "launch"}, breakpoints: make(map[string]fileBreakpoints)}
-	s.setProject(root)
+	s, _ := newBreakpointSession(root)
 	const waiting = "Waiting for script to load"
 	const missing = "No executable script expression on this line"
 	first := setEditorBreakpoints(t, s, a, 3)[0]
@@ -266,5 +265,57 @@ func TestRebindReplacesAllExecutableLines(t *testing.T) {
 			t.Fatal("identical table emitted breakpoint changes")
 		}
 		s.write = recordMessages(io.Discard)
+	}
+}
+
+func TestSourceIdentityThroughDirectorySymlink(t *testing.T) {
+	root := realDir(t.TempDir())
+	link := filepath.Join(t.TempDir(), "editor")
+	symlink(t, root, link)
+	realFile := filepath.Join(root, "Game.spx")
+	editorFile := filepath.Join(link, "Game.spx")
+	s, b := newBreakpointSession(root)
+	s.setLocations(executableLines{realFile: {4}})
+	bp := setEditorBreakpoints(t, s, editorFile, 4)[0]
+	if !bp.Verified || bp.Source.Path != editorFile || !slices.Equal(b.lines[realFile], []int{4}) {
+		t.Fatalf("editor/source mismatch: %+v", bp)
+	}
+	// Stepping to another line in the same file should focus the open editor.
+	s.stopped = s.inspect([]spxdebug.Frame{{Source: realFile, Line: 5}})
+	msg := requestResponse(t, s, &dap.StackTraceRequest{Request: dap.Request{Command: "stackTrace"}, Arguments: dap.StackTraceArguments{ThreadId: 1}})
+	frame := msg.(*dap.StackTraceResponse).Body.StackFrames[0]
+	if frame.Source.Path != editorFile || frame.Line != 5 {
+		t.Fatalf("stepped to %+v", frame)
+	}
+}
+
+func TestStackSourcesAfterProjectAliasChanges(t *testing.T) {
+	root, workspace := realDir(t.TempDir()), t.TempDir()
+	frames := []spxdebug.Frame{
+		{Source: filepath.Join(root, "Calf.spx"), Line: 3},
+		{Source: filepath.Join(root, "Other.spx"), Line: 7},
+	}
+	s, _ := newBreakpointSession(root)
+	var id int
+	for _, name := range []string{"first", "second"} {
+		link := filepath.Join(workspace, name)
+		symlink(t, root, link)
+		s.setProject(link)
+		if name == "first" {
+			id = setEditorBreakpoints(t, s, "Calf.spx", 3)[0].Id
+		}
+		stack := s.inspect(frames).stackTrace(dap.StackTraceArguments{ThreadId: 1})
+		for i, frame := range stack.StackFrames {
+			want := filepath.Join(link, filepath.Base(frames[i].Source))
+			if frame.Source.Path != want {
+				t.Fatalf("stack source = %q, want %q", frame.Source.Path, want)
+			}
+		}
+		if got := s.breakpoints[frames[0].Source].hitIDs(3); id == 0 || !slices.Equal(got, []int{id}) {
+			t.Fatalf("breakpoint ID %d, hit IDs %v", id, got)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

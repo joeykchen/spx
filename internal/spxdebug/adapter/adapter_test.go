@@ -56,11 +56,13 @@ func (b *testBackend) Run(ctx, editor context.Context, config RunConfig, events 
 		}
 	}
 }
+
 func (b *testBackend) SetBreakpoints(path string, lines []int) {
 	if path == b.file {
 		b.updates <- slices.Clone(lines)
 	}
 }
+
 func (b *testBackend) Resume(action string) error {
 	if b.failResume != nil {
 		return b.failResume
@@ -204,9 +206,7 @@ func TestDefaultProjectThroughDirectoryLink(t *testing.T) {
 	if err := os.MkdirAll(nested, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(nested, filepath.Join(root, "link")); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
+	symlink(t, nested, filepath.Join(root, "link"))
 	t.Chdir(root)
 	project := filepath.FromSlash("link/..")
 	var input, output bytes.Buffer
@@ -260,19 +260,102 @@ func TestTerminateWithoutFinalDisconnect(t *testing.T) {
 	})
 }
 
-func TestDebugSession(t *testing.T) {
-	for _, tt := range []struct {
-		name, mode, initialize string
-		line, column           int // client coordinates of the stop at script line 5
-		paired                 bool
-		exitErr                error
+func TestPairingRequiresInitialize(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, want string
+		args                any
 	}{
-		{"launch", "launch", `{"adapterID":"spx"}`, 5, 1, false, nil},
-		{"attach", "attach", `{"adapterID":"spx","linesStartAt1":false,"columnsStartAt1":false}`, 4, 0, false, nil},
-		{"paired coordinate defaults", "attach", `{"adapterID":"spx"}`, 5, 1, true, nil},
-		{"paired zero-based coordinates", "attach", `{"adapterID":"spx","linesStartAt1":false,"columnsStartAt1":false}`, 4, 0, true, nil},
-		{"restart after natural failure", "attach", `{"adapterID":"spx","linesStartAt1":false}`, 4, 1, false, nil},
-		{"replacement engine fails", "launch", `{"adapterID":"spx","linesStartAt1":true,"columnsStartAt1":false}`, 5, 0, false, errors.New("engine failed")},
+		{"disconnected before initialize", "", "EOF", nil},
+		{"attach before initialize", "attach", "expected initialize", map[string]string{"pairingToken": "test-code"}},
+		{"unsupported path format", "initialize", "could not initialize", map[string]string{"pathFormat": "uri"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in bytes.Buffer
+			if tc.command != "" {
+				debugtest.NewDAPClient(t, &in, nil).Send(tc.command, tc.args)
+			}
+			err := serve(t.Context(), &in, io.Discard, t.TempDir(), nil, func(string) bool {
+				t.Fatal("claimed a session before initialization")
+				return false
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("pairing returned %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestFullPairingListener(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	root := t.TempDir()
+	done := make(chan error, 1)
+	go func() { done <- ServePaired(t.Context(), ln, "test-code", root, nil) }()
+	dial := func() net.Conn {
+		t.Helper()
+		c, err := net.DialTimeout("tcp4", ln.Addr().String(), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// Each initialize reply confirms the editor owns a handshake slot.
+	// The ninth connection closes while those eight can still pair.
+	var waiting []*debugtest.DAPClient
+	for range 8 {
+		c := dial()
+		peer := debugtest.NewDAPClient(t, c, c)
+		peer.Send("initialize", nil)
+		_ = peer.ReadSuccess().(*dap.InitializeResponse)
+		waiting = append(waiting, peer)
+	}
+	if _, err := dial().Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("extra connection read: got %v, want EOF", err)
+	}
+	winner := waiting[0]
+	winner.Send("attach", map[string]string{"pairingToken": "test-code"})
+	_ = winner.ReadSuccess().(*dap.InitializedEvent)
+	for _, peer := range waiting[1:] {
+		if _, err := peer.ReadByte(); err != io.EOF {
+			t.Fatalf("pending editor after pairing: got %v, want EOF", err)
+		}
+	}
+	winner.Send("disconnect", nil)
+	_ = winner.ReadMessage().(*dap.ErrorResponse) // attach was awaiting configuration
+	_ = winner.ReadSuccess().(*dap.DisconnectResponse)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+type sessionCase struct {
+	name, mode, initialize string
+	line, column           int // client coordinates of the stop at script line 5
+	paired                 bool
+	failBeforeRestart      bool
+	exitErr                error
+}
+
+func TestDebugSession(t *testing.T) {
+	const defaults = `{"adapterID":"spx"}`
+	const zeroBased = `{"adapterID":"spx","linesStartAt1":false,"columnsStartAt1":false}`
+	for _, tt := range []sessionCase{
+		{name: "launch", mode: "launch", initialize: defaults, line: 5, column: 1},
+		{name: "attach", mode: "attach", initialize: zeroBased, line: 4},
+		{name: "paired coordinate defaults", mode: "attach", initialize: defaults, line: 5, column: 1, paired: true},
+		{name: "paired zero-based coordinates", mode: "attach", initialize: zeroBased, line: 4, paired: true},
+		{name: "restart after natural failure", mode: "attach", initialize: `{"adapterID":"spx","linesStartAt1":false}`,
+			line: 4, column: 1, failBeforeRestart: true},
+		{name: "replacement engine fails", mode: "launch", initialize: `{"adapterID":"spx","linesStartAt1":true,"columnsStartAt1":false}`,
+			line: 5, exitErr: errors.New("engine failed")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mode := tt.mode
@@ -299,153 +382,69 @@ func TestDebugSession(t *testing.T) {
 			}
 			go func() { done <- serve(t.Context(), server, server, root, b, claim) }()
 			driver := debugtest.NewDAPClient(t, client, client)
-			send, read := driver.Send, driver.ReadSuccess
-			send("initialize", json.RawMessage(tt.initialize))
-			caps := read().(*dap.InitializeResponse).Body
-			if !caps.SupportsConfigurationDoneRequest || !caps.SupportsRestartRequest {
-				t.Fatal("missing configuration or restart capability")
-			}
-			send(mode, args)
-			_ = read().(*dap.InitializedEvent)
-			send("setBreakpoints", dap.SetBreakpointsArguments{Source: dap.Source{Path: "Calf.spx"}, Breakpoints: []dap.SourceBreakpoint{{Line: tt.line}}})
-			bp := read().(*dap.SetBreakpointsResponse).Body.Breakpoints[0]
-			if bp.Verified || bp.Id < 1 || bp.Source.Path != b.file || bp.Line != tt.line {
-				t.Fatalf("pending breakpoint: %+v", bp)
-			}
-			if got := <-b.updates; !slices.Equal(got, []int{5}) {
-				t.Fatalf("initial breakpoints %v", got)
-			}
-			send("setBreakpoints", dap.SetBreakpointsArguments{Source: dap.Source{Path: "sprite_clone.go"}, Breakpoints: []dap.SourceBreakpoint{{Line: 52}}})
-			native := read().(*dap.SetBreakpointsResponse).Body.Breakpoints[0]
-			if native.Verified || native.Id != 0 || !strings.Contains(native.Message, "Go Host") {
-				t.Fatalf("native breakpoint in script session: %+v", native)
-			}
-			send("configurationDone", nil)
-			_ = read().(*dap.ConfigurationDoneResponse)
-			if read().(dap.ResponseMessage).GetResponse().Command != mode {
-				t.Fatal("missing launch/attach acknowledgment")
-			}
-			if got := read().(*dap.ProcessEvent).Body; got.SystemProcessId != 1 || !got.IsLocalProcess || got.Name != "test-engine" || got.StartMethod != "launch" {
-				t.Fatalf("engine process: %+v", got)
-			}
-			verify := read().(*dap.BreakpointEvent).Body.Breakpoint
-			if !verify.Verified || verify.Id != bp.Id || verify.Line != tt.line {
-				t.Fatalf("verified breakpoint: %+v", verify)
-			}
+
+			bp := b.configure(t, driver, tt, args)
 			want := RunConfig{Mode: mode, Project: project, Headless: true}
-			if got := <-b.launch; got != want {
-				t.Fatalf("project %+v", got)
-			}
-			stopped := read().(*dap.StoppedEvent)
-			if stopped.Body.Reason != "breakpoint" || !slices.Equal(stopped.Body.HitBreakpointIds, []int{bp.Id}) {
-				t.Fatalf("stopped: %+v", stopped)
-			}
-			send("threads", nil)
-			threads := read().(*dap.ThreadsResponse).Body.Threads
-			send("stackTrace", dap.StackTraceArguments{ThreadId: threads[0].Id})
-			frame := read().(*dap.StackTraceResponse).Body.StackFrames[0]
-			if frame.Source.Path != b.file || frame.Line != tt.line || frame.Column != tt.column {
-				t.Fatalf("wrong editor location: %+v", frame)
-			}
-			send("scopes", dap.ScopesArguments{FrameId: frame.Id})
-			ref := read().(*dap.ScopesResponse).Body.Scopes[0].VariablesReference
-			send("variables", dap.VariablesArguments{VariablesReference: ref})
-			v := read().(*dap.VariablesResponse).Body.Variables[0]
-			if v.Name != "data" || v.Value != "7" || v.Type != "int" {
-				t.Fatalf("variable: %+v", v)
-			}
-			for _, action := range []string{"next", "stepIn", "stepOut"} {
-				send(action, map[string]int{"threadId": 1})
-				if res := read().(dap.ResponseMessage).GetResponse(); res.Command != action {
-					t.Fatalf("step acknowledgment: %+v", res)
-				}
-				if output := read().(*dap.OutputEvent).Body.Output; output != action+"\n" {
-					t.Fatalf("engine received %q for %s", output, action)
-				}
-				body := read().(*dap.StoppedEvent).Body
-				if body.Reason != "step" || len(body.HitBreakpointIds) != 0 {
-					t.Fatalf("step stop: %+v", body)
-				}
-			}
+			b.expectStart(t, driver, mode, 1, want, bp)
+			thread := inspectAndStep(t, driver, b.file, tt.line, tt.column)
+
+			send, read := driver.Send, driver.ReadSuccess
+			var restart any
 			if mode == "attach" {
-				// Exercise restart while the game is executing. Launch restarts
-				// while suspended at the last step.
-				send("continue", dap.ContinueArguments{ThreadId: 1})
-				_ = read().(*dap.ContinueResponse)
+				// Restart a running or naturally exited game.
+				driver.Continue(thread)
 				_ = read().(*dap.OutputEvent)
-			}
-			if tt.name == "restart after natural failure" {
-				b.finish <- errors.New("old engine failed")
-				_ = read().(*dap.OutputEvent)
-				if got := read().(*dap.ExitedEvent).Body.ExitCode; got != 1 {
-					t.Fatalf("old engine exit = %d, want 1", got)
+				if tt.failBeforeRestart {
+					b.finish <- errors.New("old engine failed")
+					_ = read().(*dap.OutputEvent)
+					driver.ExpectExit(1)
 				}
-				_ = read().(*dap.TerminatedEvent)
-			} else if mode == "launch" {
+				restart = map[string]any{"arguments": map[string]any{"headless": false, "projectDir": "another-project", "request": "launch"}}
+				want.Headless = false
+			} else {
+				// Invalid restarts must leave the launch suspended at the last step.
 				for _, args := range []any{"invalid", map[string]any{"arguments": map[string]any{"headless": "invalid"}}} {
 					send("restart", args)
-					msg := driver.ReadMessage()
-					if res := msg.(dap.ResponseMessage).GetResponse(); res.Command != "restart" || res.Success {
+					res := driver.ReadMessage().(dap.ResponseMessage).GetResponse()
+					if res.Command != "restart" || res.Success {
 						t.Fatalf("invalid restart: %+v", res)
 					}
 				}
-			}
-			var restart any
-			if mode == "attach" {
-				restart = map[string]any{"arguments": map[string]any{"headless": false, "projectDir": "another-project", "request": "launch"}}
-				want.Headless = false
-			} else if tt.exitErr != nil {
-				// The replacement selects the launcher's original working directory,
-				// which also contains the first project's breakpoint.
-				restart = map[string]any{"arguments": map[string]any{"projectDir": "."}}
-				want.Project = root
+				if tt.exitErr != nil {
+					// Both projects contain the original breakpoint.
+					restart = map[string]any{"arguments": map[string]any{"projectDir": "."}}
+					want.Project = root
+				}
 			}
 			send("restart", restart)
 			if pending := read().(*dap.BreakpointEvent).Body.Breakpoint; pending.Id != bp.Id || pending.Verified {
 				t.Fatalf("breakpoint pending restart: %+v", pending)
 			}
-			_ = read().(*dap.RestartResponse)
-			if got := read().(*dap.ProcessEvent).Body; got.SystemProcessId != 2 {
-				t.Fatalf("replacement engine process: %+v", got)
-			}
-			if rebound := read().(*dap.BreakpointEvent).Body.Breakpoint; rebound.Id != bp.Id || !rebound.Verified {
-				t.Fatalf("breakpoint in replacement engine: %+v", rebound)
-			}
-			if got := <-b.launch; got != want {
-				t.Fatalf("restarted with %+v, want %+v", got, want)
-			}
-			newStop := read().(*dap.StoppedEvent).Body
-			if newStop.Reason != "breakpoint" || !slices.Equal(newStop.HitBreakpointIds, []int{bp.Id}) {
-				t.Fatalf("replacement engine stop: %+v", newStop)
-			}
+
+			b.expectStart(t, driver, "restart", 2, want, bp)
 			send("setBreakpoints", dap.SetBreakpointsArguments{Source: dap.Source{Path: b.file}, Breakpoints: []dap.SourceBreakpoint{}})
 			if len(read().(*dap.SetBreakpointsResponse).Body.Breakpoints) != 0 || len(<-b.updates) != 0 {
 				t.Fatal("breakpoints weren't cleared")
 			}
 			if mode == "launch" {
-				send("continue", dap.ContinueArguments{ThreadId: threads[0].Id})
-				_ = read().(*dap.ContinueResponse)
+				driver.Continue(thread)
 				if read().(*dap.OutputEvent).Body.Output != "continue\n" {
 					t.Fatal("missing output")
 				}
 				b.finish <- tt.exitErr
-				exitCode := 0
 				if tt.exitErr != nil {
-					exitCode = 1
 					out := read().(*dap.OutputEvent).Body
 					if out.Category != "stderr" || out.Output != tt.exitErr.Error()+"\n" {
 						t.Fatalf("engine failure output: %+v", out)
 					}
+					driver.ExpectExit(1)
+				} else {
+					driver.ExpectExit(0)
 				}
-				if read().(*dap.ExitedEvent).Body.ExitCode != exitCode {
-					t.Fatal("bad exit")
-				}
-				_ = read().(*dap.TerminatedEvent)
 			}
 			// Attach disconnects while suspended. On natural launch exit VS Code
 			// sends this request after receiving the terminated event.
-			send("disconnect", nil)
-			_ = read().(*dap.DisconnectResponse)
+			driver.Disconnect(nil)
 			if mode == "attach" {
 				b.finish <- nil
 			}
@@ -459,6 +458,99 @@ func TestDebugSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (b *testBackend) configure(t *testing.T, driver *debugtest.DAPClient, tt sessionCase, args map[string]any) dap.Breakpoint {
+	t.Helper()
+	send, read := driver.Send, driver.ReadSuccess
+	send("initialize", json.RawMessage(tt.initialize))
+	caps := read().(*dap.InitializeResponse).Body
+	if !caps.SupportsConfigurationDoneRequest || !caps.SupportsRestartRequest {
+		t.Fatal("missing configuration or restart capability")
+	}
+	send(tt.mode, args)
+	_ = read().(*dap.InitializedEvent)
+	point := func(path string, line int) dap.Breakpoint {
+		t.Helper()
+		send("setBreakpoints", dap.SetBreakpointsArguments{
+			Source: dap.Source{Path: path}, Breakpoints: []dap.SourceBreakpoint{{Line: line}},
+		})
+		return read().(*dap.SetBreakpointsResponse).Body.Breakpoints[0]
+	}
+	bp := point("Calf.spx", tt.line)
+	if bp.Verified || bp.Id < 1 || bp.Source.Path != b.file || bp.Line != tt.line {
+		t.Fatalf("pending breakpoint: %+v", bp)
+	}
+	if got := <-b.updates; !slices.Equal(got, []int{5}) {
+		t.Fatalf("initial breakpoints %v", got)
+	}
+	native := point("sprite_clone.go", 52)
+	if native.Verified || native.Id != 0 || !strings.Contains(native.Message, "Go Host") {
+		t.Fatalf("native breakpoint in script session: %+v", native)
+	}
+	send("configurationDone", nil)
+	_ = read().(*dap.ConfigurationDoneResponse)
+	return bp
+}
+
+// Both launch and restart must acknowledge the request, report a new process,
+// verify the same breakpoint, then stop at it.
+func (b *testBackend) expectStart(t *testing.T, driver *debugtest.DAPClient, command string, pid int, want RunConfig, bp dap.Breakpoint) {
+	t.Helper()
+	read := driver.ReadSuccess
+	if res := read().(dap.ResponseMessage).GetResponse(); res.Command != command {
+		t.Fatalf("expected %s acknowledgment, got %+v", command, res)
+	}
+	if got := read().(*dap.ProcessEvent).Body; got.SystemProcessId != pid || !got.IsLocalProcess || got.Name != "test-engine" || got.StartMethod != "launch" {
+		t.Fatalf("engine process: %+v", got)
+	}
+	if got := read().(*dap.BreakpointEvent).Body.Breakpoint; !got.Verified || got.Id != bp.Id || got.Line != bp.Line {
+		t.Fatalf("verified breakpoint: %+v", got)
+	}
+	if got := <-b.launch; got != want {
+		t.Fatalf("engine config %+v, want %+v", got, want)
+	}
+	stop := read().(*dap.StoppedEvent).Body
+	if stop.Reason != "breakpoint" || !slices.Equal(stop.HitBreakpointIds, []int{bp.Id}) {
+		t.Fatalf("stopped: %+v", stop)
+	}
+}
+
+func inspectAndStep(t *testing.T, driver *debugtest.DAPClient, file string, line, column int) int {
+	t.Helper()
+	send, read := driver.Send, driver.ReadSuccess
+	send("threads", nil)
+	thread := read().(*dap.ThreadsResponse).Body.Threads[0].Id
+	if thread != 1 {
+		t.Fatalf("script thread id = %d, want 1", thread)
+	}
+	send("stackTrace", dap.StackTraceArguments{ThreadId: thread})
+	frame := read().(*dap.StackTraceResponse).Body.StackFrames[0]
+	if frame.Source.Path != file || frame.Line != line || frame.Column != column {
+		t.Fatalf("wrong editor location: %+v", frame)
+	}
+	send("scopes", dap.ScopesArguments{FrameId: frame.Id})
+	ref := read().(*dap.ScopesResponse).Body.Scopes[0].VariablesReference
+	send("variables", dap.VariablesArguments{VariablesReference: ref})
+	v := read().(*dap.VariablesResponse).Body.Variables[0]
+	if v.Name != "data" || v.Value != "7" || v.Type != "int" {
+		t.Fatalf("variable: %+v", v)
+	}
+	for _, action := range []string{"next", "stepIn", "stepOut"} {
+		send(action, map[string]int{"threadId": thread})
+		if res := read().(dap.ResponseMessage).GetResponse(); res.Command != action {
+			t.Fatalf("step acknowledgment: %+v", res)
+		}
+		if output := read().(*dap.OutputEvent).Body.Output; output != action+"\n" {
+			t.Fatalf("engine received %q for %s", output, action)
+		}
+		body := read().(*dap.StoppedEvent).Body
+		if body.Reason != "step" || len(body.HitBreakpointIds) != 0 {
+			t.Fatalf("step stop: %+v", body)
+		}
+	}
+
+	return thread
 }
 
 func requestResponse(t *testing.T, s *session, req dap.RequestMessage) dap.ResponseMessage {
@@ -511,68 +603,7 @@ func TestEngineExitBeforeProcessStarted(t *testing.T) {
 	if msg := client.ReadSuccess().(*dap.OutputEvent); msg.Body.Category != "stderr" || msg.Body.Output != want+"\n" {
 		t.Fatalf("startup diagnostic: %+v", msg.Body)
 	}
-	if msg := client.ReadSuccess().(*dap.ExitedEvent); msg.Body.ExitCode != 1 {
-		t.Fatalf("startup exit code = %d, want 1", msg.Body.ExitCode)
-	}
-	_ = client.ReadSuccess().(*dap.TerminatedEvent)
-}
-
-func TestSourceIdentityThroughDirectorySymlink(t *testing.T) {
-	root := realDir(t.TempDir())
-	link := filepath.Join(t.TempDir(), "editor")
-	if err := os.Symlink(root, link); err != nil {
-		t.Skipf("directory symlink unavailable: %v", err)
-	}
-	realFile := filepath.Join(root, "Game.spx")
-	editorFile := filepath.Join(link, "Game.spx")
-	b := &testBackend{file: realFile, updates: make(chan []int, 1)}
-	s := &session{write: recordMessages(io.Discard), backend: b, config: RunConfig{Mode: "launch"}, breakpoints: make(map[string]fileBreakpoints)}
-	s.setProject(root)
-	s.setLocations(executableLines{realFile: {4}})
-	bp := setEditorBreakpoints(t, s, editorFile, 4)[0]
-	if !bp.Verified || bp.Source.Path != editorFile {
-		t.Fatalf("editor/source mismatch: %+v", bp)
-	}
-	// Stepping to another line in the same file should focus the open editor.
-	s.stopped = s.inspect([]spxdebug.Frame{{Source: realFile, Line: 5}})
-	msg := requestResponse(t, s, &dap.StackTraceRequest{Request: dap.Request{Command: "stackTrace"}, Arguments: dap.StackTraceArguments{ThreadId: 1}})
-	frame := msg.(*dap.StackTraceResponse).Body.StackFrames[0]
-	if frame.Source.Path != editorFile || frame.Line != 5 {
-		t.Fatalf("stepped to %+v", frame)
-	}
-}
-
-func TestStackSourcesAfterProjectAliasChanges(t *testing.T) {
-	root, workspace := realDir(t.TempDir()), t.TempDir()
-	frames := []spxdebug.Frame{
-		{Source: filepath.Join(root, "Calf.spx"), Line: 3},
-		{Source: filepath.Join(root, "Other.spx"), Line: 7},
-	}
-	s := session{config: RunConfig{Mode: "launch"}, backend: &breakpointBackend{lines: make(map[string][]int)}, breakpoints: make(map[string]fileBreakpoints)}
-	var id int
-	for _, name := range []string{"first", "second"} {
-		link := filepath.Join(workspace, name)
-		if err := os.Symlink(root, link); err != nil {
-			t.Skipf("directory symlink unavailable: %v", err)
-		}
-		s.setProject(link)
-		if name == "first" {
-			id = setEditorBreakpoints(t, &s, "Calf.spx", 3)[0].Id
-		}
-		stack := s.inspect(frames).stackTrace(dap.StackTraceArguments{ThreadId: 1})
-		for i, frame := range stack.StackFrames {
-			want := filepath.Join(link, filepath.Base(frames[i].Source))
-			if frame.Source.Path != want {
-				t.Fatalf("stack source = %q, want %q", frame.Source.Path, want)
-			}
-		}
-		if got := s.breakpoints[frames[0].Source].hitIDs(3); id == 0 || !slices.Equal(got, []int{id}) {
-			t.Fatalf("breakpoint ID %d, hit IDs %v", id, got)
-		}
-		if err := os.Remove(link); err != nil {
-			t.Fatal(err)
-		}
-	}
+	client.ExpectExit(1)
 }
 
 func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {

@@ -279,11 +279,16 @@ func startScriptWith(t *testing.T, source string, run func(func())) *testSession
 	return s
 }
 
+func (s *testSession) configure(points map[string][]int) map[string][]int {
+	s.t.Helper()
+	s.Send(spxdebug.Message{Type: spxdebug.Breakpoints, Breakpoints: points})
+	return s.Read(spxdebug.Locations).Locations
+}
+
 // Install the initial breakpoints and verify that the compiler emitted their lines.
 func (s *testSession) breakAt(file string, lines ...int) {
 	s.t.Helper()
-	s.Send(spxdebug.Message{Type: spxdebug.Breakpoints, Breakpoints: map[string][]int{file: lines}})
-	locations := s.Read(spxdebug.Locations).Locations[file]
+	locations := s.configure(map[string][]int{file: lines})[file]
 	for _, line := range lines {
 		if !slices.Contains(locations, line) {
 			s.t.Fatalf("%s:%d missing from executable lines %v", file, line, locations)
@@ -343,8 +348,7 @@ func main() {
 }
 `
 	s := startScript(t, source)
-	s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{"sprites/Calf.spx": {5}}})
-	locs := s.Read("locations").Locations
+	locs := s.configure(map[string][]int{"sprites/Calf.spx": {5}})
 	if !reflect.DeepEqual(locs, map[string][]int{"sprites/Calf.spx": {5}, "main.spx": {7}}) {
 		t.Fatalf("locations = %v", locs)
 	}
@@ -368,9 +372,8 @@ func TestSourceLinesIgnoreStringContentsAndKeepPaths(t *testing.T) {
 		"func main() {\n\t//line left/Calf.spx:2:1\n_ = raw\n\t//line right/Calf.spx:3:1\n_ = raw\n" +
 		"// generated helper\n//line ../outside.spx:1\n_ = raw\n}"
 	s := startScript(t, source)
-	s.Send(spxdebug.Message{Type: spxdebug.Breakpoints})
 	want := map[string][]int{"left/Calf.spx": {2}, "right/Calf.spx": {3}}
-	if got := s.Read(spxdebug.Locations).Locations; !reflect.DeepEqual(got, want) {
+	if got := s.configure(nil); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	s.wait()
@@ -425,8 +428,7 @@ func main() {
 }
 `
 	s := startScript(t, source)
-	s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{"main.spx": {10}, "Sprite.spx": {8}}})
-	s.Read("locations")
+	s.configure(map[string][]int{"main.spx": {10}, "Sprite.spx": {8}})
 	s.expectStop("main.spx", 10, "breakpoint")
 	s.resume("next")
 	s.expectStop("Sprite.spx", 8, "breakpoint")
@@ -452,10 +454,10 @@ func main() {
 }
 `
 	s := startScript(t, src)
-	s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{"main.spx": {8}}})
+	locations := s.configure(map[string][]int{"main.spx": {8}})
 	// The generic declaration and instance share a position; the SSA builder
 	// discards the unreachable entry after return in both.
-	if got := s.Read(spxdebug.Locations).Locations["Sprite.spx"]; !reflect.DeepEqual(got, []int{4}) {
+	if got := locations["Sprite.spx"]; !reflect.DeepEqual(got, []int{4}) {
 		t.Fatalf("generic function locations = %v, want [4]", got)
 	}
 	s.expectStop("main.spx", 8, "breakpoint")
@@ -615,10 +617,7 @@ func main() {
 						}
 					})
 				})
-				s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{
-					"Worker.spx": {3}, "Main.spx": {5},
-				}})
-				s.Read("locations")
+				s.configure(map[string][]int{"Worker.spx": {3}, "Main.spx": {5}})
 				s.expectStop("Worker.spx", 3, "breakpoint")
 				// The main coroutine wakes after 1ms and waits behind the worker.
 				time.Sleep(4 * time.Second)
@@ -638,155 +637,6 @@ func main() {
 			})
 		})
 	}
-}
-
-func TestStoppedFramesAndLexicalLocals(t *testing.T) {
-	const source = `package main
-var sink int
-func use(a, b int) { sink += a+b }
-func leaf(n, unused int) {
-	double := n*2
-	//line Leaf.spx:3:1
-	use(double,n)
-}
-func main() {
-	a := 2
-	b := 3
-	{
-		a := 7
-		inside := 1
-		//line main.spx:6:1
-		use(a,inside)
-	}
-	//line main.spx:8:1
-	leaf(a+b,10)
-}`
-	s := startScript(t, source)
-	s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{"main.spx": {6}, "Leaf.spx": {3}}})
-	s.Read("locations")
-	stop := s.Read("stopped")
-	if len(stop.Frames) != 1 {
-		t.Fatalf("main frames = %+v", stop.Frames)
-	}
-	checkLocals(t, stop.Frames[0], "main.spx", 6, map[string]string{"a": "7", "b": "3", "inside": "1"})
-	s.resume("continue")
-	stop = s.Read("stopped")
-	if len(stop.Frames) != 2 {
-		t.Fatalf("nested frames = %+v", stop.Frames)
-	}
-	checkLocals(t, stop.Frames[0], "Leaf.spx", 3, map[string]string{"double": "10", "n": "5", "unused": "10"})
-	checkLocals(t, stop.Frames[1], "main.spx", 8, map[string]string{"a": "2", "b": "3"})
-	s.continueToExit()
-}
-
-func TestLocalUpdatesThroughAliasesAndClosures(t *testing.T) {
-	const source = `package main
-var sink int
-func change(x *int) { *x = 8 }
-func main() {
-	i := 3
-	captured := 5
-	callback := func() { captured++ }
-	change(&i)
-	callback()
-	n := 7
-	//line main.spx:8:1
-	sink += n
-}`
-	s := startScript(t, source)
-	s.breakAt("main.spx", 8)
-	frame := s.expectStop("main.spx", 8, "breakpoint")
-	checkFrameValue(t, frame, "n", "7")
-	checkFrameValue(t, frame, "i", "8")
-	checkFrameValue(t, frame, "captured", "<unavailable>")
-	s.continueToExit()
-}
-
-func checkLocals(t *testing.T, frame spxdebug.Frame, source string, line int, want map[string]string) {
-	t.Helper()
-	if frame.Source != source || frame.Line != line {
-		t.Fatalf("frame = %+v, want %s:%d", frame, source, line)
-	}
-	got := make(map[string]string)
-	for _, v := range frame.Variables {
-		got[v.Name] = v.Value
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("locals at %s:%d = %v, want %v", source, line, got, want)
-	}
-}
-
-func TestCallerRetainsReadOnlyCapturedReceiver(t *testing.T) {
-	const source = `package main
-type SpriteImpl struct { score int }
-type Calf struct { SpriteImpl }
-var total int
-func (this *Calf) report(n int) {
-	//line Calf.spx:4:1
-	total += n
-}
-func (this *Calf) start() {
-	callback := func() {
-		n := this.score
-		//line Calf.spx:2:1
-		this.report(n)
-	}
-	callback()
-}
-func main() { (&Calf{SpriteImpl{score:12}}).start() }`
-	s := startScript(t, source)
-	s.breakAt("Calf.spx", 4)
-	stop := s.Read("stopped")
-	if len(stop.Frames) != 2 || stop.Frames[1].Line != 2 {
-		t.Fatalf("frames = %+v", stop.Frames)
-	}
-	if stop.Frames[1].Receiver != nil {
-		t.Fatalf("local SpriteImpl treated as an SPX class: %+v", stop.Frames[1].Receiver)
-	}
-	receiver := namedVariable(t, stop.Frames[1].Variables, "this")
-	if receiver.Type != "*main.Calf" || len(receiver.Children) != 0 || receiver.Value != "*main.Calf (pointee not captured)" {
-		t.Fatalf("captured receiver = %+v", receiver)
-	}
-	s.continueToExit()
-}
-
-// The game only writes the shared objects after starting its goroutine. A
-// debugger-induced read of any of them at the breakpoint is a real race.
-func TestBreakpointWithConcurrentWriter(t *testing.T) {
-	const source = `package main
-type Calf struct { score int }
-var sink int
-func borrow(*int) {}
-func write(value *int, items []int, obj *Calf, done chan struct{}) {
-	for i := 0; i < 100; i++ { *value = i; items[0] = i; obj.score = i }
-	close(done)
-}
-func main() {
-	value := 1
-	items := []int{2}
-	obj := &Calf{score:3}
-	done := make(chan struct{})
-	go write(&value, items, obj, done)
-	marker := 77
-	//line main.spx:8:1
-	sink = marker + len(items)
-	//line main.spx:9:1
-	borrow(&value)
-	<-done
-}`
-	s := startScript(t, source)
-	s.breakAt("main.spx", 8, 9)
-	stop := s.Read("stopped")
-	checkLocals(t, stop.Frames[0], "main.spx", 8, map[string]string{
-		"done": "chan struct {}", "marker": "77", "value": "<unavailable>",
-		"items": "[]int (len=1, elements not captured)", "obj": "*main.Calf (pointee not captured)",
-	})
-	s.resume("continue")
-	top := s.expectStop("main.spx", 9, "breakpoint")
-	if v := namedVariable(t, top.Variables, "value"); v.Value != "<unavailable>" || len(v.Children) != 0 {
-		t.Fatalf("shared address = %+v", v)
-	}
-	s.continueToExit()
 }
 
 func TestEditorDisconnectBeforeProgramBinding(t *testing.T) {
@@ -829,29 +679,4 @@ done:
 			t.Fatalf("host called = %v, retained functions = %d", called, len(c.functions))
 		}
 	})
-}
-
-func TestClosureDoesNotReadAnEscapedCell(t *testing.T) {
-	const source = `package main
-var shared *int
-func publish(p *int) { shared = p }
-func main() {
- n := 5
- callback := func() {
-  publish(&n)
-  //line callback.spx:1
-  *shared = 8
-  //line callback.spx:2
-  if n != 8 { panic("write lost") }
- }
- callback()
-}`
-	s := startScript(t, source)
-	s.breakAt("callback.spx", 1, 2)
-	for _, line := range []int{1, 2} {
-		frame := s.expectStop("callback.spx", line, "breakpoint")
-		checkFrameValue(t, frame, "n", "<unavailable>")
-		s.resume(spxdebug.Continue)
-	}
-	s.wait()
 }

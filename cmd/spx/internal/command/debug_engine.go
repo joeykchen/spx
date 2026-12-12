@@ -3,8 +3,10 @@
 package command
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +14,20 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/goplus/spx/v4/internal/spxdebug"
+	"github.com/goplus/spx/v4/internal/spxdebug/adapter"
 )
+
+func runWithoutProbe(engine *exec.Cmd, name string, events adapter.Events) error {
+	// An outer debug session may have passed its probe settings to this CLI.
+	engine.Env = append(engine.Env, spxdebug.AddrEnv+"=", spxdebug.TokenEnv+"=")
+	if err := startEngineProcess(engine); err != nil {
+		return err
+	}
+	events.ProcessStarted(name, engine.Process.Pid, "")
+	return waitEngine(engine)
+}
 
 func startEngineProcess(engine *exec.Cmd) error {
 	// The bridge timeout and context cancellation can both request a stop.
@@ -38,6 +53,21 @@ func waitEngine(engine *exec.Cmd) error {
 		return nil
 	}
 	return err
+}
+
+// Wait and the bridge can finish in either order. Closing the listener wakes
+// Accept without discarding messages queued on an authenticated socket.
+func watchEngineExit(engine *exec.Cmd, listener net.Listener, stopEngine context.CancelFunc) <-chan error {
+	exited := make(chan error)
+	go func() {
+		err := waitEngine(engine)
+		listener.Close()
+		// Bound the drain even if another process inherited the bridge socket.
+		drain := time.AfterFunc(debugExitGrace, stopEngine)
+		exited <- err
+		drain.Stop()
+	}()
+	return exited
 }
 
 // On Linux a debugger can attach to its descendants with ptrace_scope=1.
