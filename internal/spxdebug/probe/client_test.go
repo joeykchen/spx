@@ -291,7 +291,7 @@ func TestResumeDiscardsQueuedStop(t *testing.T) {
 
 func runScript(c *Client, ctx *ixgo.Context, source string, run func(func())) error {
 	xgodebug.Install(ctx, c)
-	pkg, bind, err := c.LoadScript(ctx, []byte(source))
+	pkg, bind, err := xgodebug.LoadScript(ctx, []byte(source), c)
 	if err != nil {
 		return err
 	}

@@ -137,9 +137,7 @@ func Init(ctx *ixgo.Context, options ...InitOption) error {
 
 	ixgoCtx = ctx
 	buildOptions = opts
-	if opts.debugger != nil {
-		xgodebug.Install(ctx, opts.debugger)
-	}
+	xgodebug.Install(ctx, opts.debugger)
 	return nil
 }
 
@@ -171,7 +169,7 @@ func BuildFS(fsys fs.FS) error {
 		return fmt.Errorf("failed to build XGo source: %w", err)
 	}
 
-	pkg, bind, err := loadScript(ixgoCtx, source, buildOptions.debugger)
+	pkg, bind, err := xgodebug.LoadScript(ixgoCtx, source, buildOptions.debugger)
 	if err != nil {
 		return fmt.Errorf("failed to load XGo source: %w", err)
 	}
@@ -187,7 +185,10 @@ func BuildFS(fsys fs.FS) error {
 
 	// Publish the debugger's source map and the lazily loaded project
 	// resources together, after every fallible build step has succeeded.
-	binding.publish(buildOptions.debugger, source, pkg, bind)
+	if bind != nil {
+		bind()
+	}
+	binding = debuggerBinding{observer: buildOptions.debugger}
 	spxfs.RegisterSchema("", func(path string) (spxfs.Dir, error) {
 		return newResourceDir(fsys, path), nil
 	})

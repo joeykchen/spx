@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
+	"github.com/goplus/ixgo/xgodebug"
 	"github.com/goplus/reflectx"
 	"github.com/goplus/spx/v4"
 	spxfs "github.com/goplus/spx/v4/fs"
@@ -183,6 +185,29 @@ func TestScriptDebuggerSurvivesInterpreterRebuild(t *testing.T) {
 		if d.entered == 0 || d.entered != d.returned {
 			t.Fatalf("unbalanced debugger hooks: entered %d, returned %d", d.entered, d.returned)
 		}
+	}
+}
+
+func TestScriptDebuggerBindsOptimizedLines(t *testing.T) {
+	const source = `func main() {
+	n := 1
+	if n == 1 {
+		println("live")
+	} else {
+		println("dead")
+	}
+}`
+	var lines []int
+	d := xgodebug.New(xgodebug.Config{
+		OnLoad: func(locations map[string][]int) { lines = locations["main.xgo"] },
+	})
+	defer d.Close()
+	initTestInterpreter(t, WithScriptDebugger(d), WithSSAOptimization())
+	if err := Build(map[string][]byte{"main.xgo": []byte(source)}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(lines, 4) || slices.Contains(lines, 6) {
+		t.Fatalf("executable lines = %v, expected only the live branch", lines)
 	}
 }
 
