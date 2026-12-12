@@ -2129,6 +2129,46 @@ func TestIndependentBroadcastTreeDoesNotInheritReceiverTurn(t *testing.T) {
 	}
 }
 
+func TestSparseBroadcastSkipsTargetOrdering(t *testing.T) {
+	previous := scheduler
+	scheduler = nil
+	defer func() { scheduler = previous }()
+
+	game := new(Game)
+	game.bindScriptEvents()
+	game.scene.init()
+	game.OnMsg__1("one", func() {})
+	allocs := func(message string) float64 {
+		return testing.AllocsPerRun(100, func() { game.Broadcast__0(message) })
+	}
+	missing, one := allocs("missing"), allocs("one")
+	for range 64 {
+		sprite := newEventOrderSprite(game, "other")
+		game.scene.add(sprite)
+		sprite.OnMsg__1("other", func() {})
+	}
+	if got := allocs("missing"); got > missing {
+		t.Errorf("unrelated receivers increased allocations for a missing message from %g to %g", missing, got)
+	}
+	if got := allocs("one"); got > one {
+		t.Errorf("unrelated receivers increased allocations for one match from %g to %g", one, got)
+	}
+}
+
+func TestBroadcastOrdersMixedReceiversAfterFiltering(t *testing.T) {
+	_, game, back, front := setupEventOrderGame(t)
+	var log eventOrderLog
+	game.OnMsg__0(func(msg MsgName, _ any) { log.add("stage:" + msg) })
+	back.OnMsg__1("other", func() { log.add("wrong") })
+	back.OnMsg__1("tick", func() { log.add("back") })
+	front.OnMsg__0(func(msg MsgName, _ any) { log.add("front:" + msg) })
+	front.OnMsg__1("other", func() { log.add("wrong") })
+	front.OnMsg__1("tick", func() { log.add("front") })
+
+	game.BroadcastAndWait__0("tick")
+	requireEventOrder(t, &log, []string{"front:tick", "front", "back", "stage:tick"})
+}
+
 // Australia broadcasts "Front Waypoints" every frame without a matching hat.
 // Include successful dispatches to guard against shifting cost to normal broadcasts.
 func BenchmarkBroadcastMatching(b *testing.B) {
@@ -2138,7 +2178,7 @@ func BenchmarkBroadcastMatching(b *testing.B) {
 	for _, scenario := range []struct {
 		name    string
 		matches int
-	}{{"missing", 0}, {"one", 1}, {"all", 64}} {
+	}{{"missing", 0}, {"one", 1}, {"two", 2}, {"all", 64}} {
 		b.Run(scenario.name, func(b *testing.B) {
 			game := new(Game)
 			game.bindScriptEvents()
