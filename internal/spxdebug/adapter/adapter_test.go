@@ -701,6 +701,9 @@ func TestInspectSuspendedCalls(t *testing.T) {
 	if len(s.stopped.scopes(ref).Scopes) != 0 {
 		t.Fatal("accepted a variable reference as a frame ID")
 	}
+	if got := s.stopped.variables(dap.VariablesArguments{VariablesReference: caller}); got.Variables == nil || len(got.Variables) != 0 {
+		t.Fatalf("expected an empty array for a frame ID used as a variable reference, got %#v", got)
+	}
 	children := s.stopped.variables(dap.VariablesArguments{VariablesReference: root.VariablesReference}).Variables
 	if root.Name != "Script variables" || root.PresentationHint != "locals" || root.NamedVariables != len(children) || len(children) != 4 {
 		t.Fatalf("expected this, local id, gid and scores in scope: %+v", root)
@@ -723,8 +726,13 @@ func TestInspectSuspendedCalls(t *testing.T) {
 			t.Fatalf("indexed children of %s: %+v", path, page)
 		}
 	}
-	if got := s.stopped.variables(dap.VariablesArguments{VariablesReference: ref, Filter: "named"}); len(got.Variables) != 0 {
-		t.Fatalf("named filter returned indexed values: %+v", got)
+	for _, args := range []dap.VariablesArguments{
+		{VariablesReference: ref, Filter: "named"},
+		{VariablesReference: root.VariablesReference, Filter: "indexed"},
+	} {
+		if got := s.stopped.variables(args); len(got.Variables) != 0 {
+			t.Fatalf("wrong group for %s filter: %+v", args.Filter, got)
+		}
 	}
 	calls[0].Variables = append(values, spxdebug.Variable{Name: "this", Value: "12"})
 	s.stopped = s.inspect(calls)
@@ -751,8 +759,8 @@ func TestStructuredMapKeyHasNoEvaluateName(t *testing.T) {
 	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{Name: "table", Children: entries}}}})
 	frame := stop.scopeFor(stop.frames[0].Id)
 	table := frame.expressions["table"]
-	entry := stop.groups[table.VariablesReference].vars[0]
-	pair := stop.groups[entry.VariablesReference].vars
+	entry := stop.variables(dap.VariablesArguments{VariablesReference: table.VariablesReference}).Variables[0]
+	pair := stop.variables(dap.VariablesArguments{VariablesReference: entry.VariablesReference}).Variables
 	if entry.EvaluateName != "" || len(frame.expressions) != 2 || len(pair) != 2 || pair[1].EvaluateName != "" || pair[1].Value != "42" {
 		t.Fatalf("map entry %+v, children %+v, captured paths %v", entry, pair, frame.expressions)
 	}

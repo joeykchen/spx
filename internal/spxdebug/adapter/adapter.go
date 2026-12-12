@@ -61,7 +61,7 @@ type session struct {
 	nextBreakpoint int
 	breakpoints    map[string]fileBreakpoints // keyed by engine path
 	locations      executableLines            // nil until the current program is bound
-	nextHandle     int
+	lastHandle     int
 	stopped        *inspection
 }
 
