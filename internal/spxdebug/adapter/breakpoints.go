@@ -37,41 +37,52 @@ func (s *session) setBreakpoints(q *dap.SetBreakpointsRequest) {
 	editor := source(editorPath)
 	requested := q.Arguments.Breakpoints
 	if requested == nil {
-		for _, line := range q.Arguments.Lines {
-			requested = append(requested, dap.SourceBreakpoint{Line: line})
+		requested = make([]dap.SourceBreakpoint, len(q.Arguments.Lines))
+		for i, line := range q.Arguments.Lines {
+			requested[i].Line = line
 		}
 	}
-	result := make([]dap.Breakpoint, 0, len(requested))
+	result := make([]dap.Breakpoint, len(requested))
 	previous := s.breakpoints[path][editorPath]
 	fresh := make(map[int]int, len(requested))
-	for _, r := range requested {
+	for i, r := range requested {
 		line := r.Line + s.lineOffset
-		bp := dap.Breakpoint{Line: r.Line, Source: &editor}
+		var rejection string
 		switch {
 		case line < 1:
-			bp.Message = "Line is outside the source file"
+			rejection = "Line is outside the source file"
 		case filepath.Ext(editorPath) == ".go":
-			bp.Message = "Go host breakpoints use a native debugger. In VS Code, run SPX: Attach to Go Host."
+			rejection = "Go host breakpoints use a native debugger. In VS Code, run SPX: Attach to Go Host."
 		case !inside:
-			bp.Message = "Cannot resolve this script source in the debugged project"
+			rejection = "Cannot resolve this script source in the debugged project"
 		case r.Condition != "" || r.HitCondition != "" || r.LogMessage != "":
-			bp.Message = "SPX supports unconditional line breakpoints"
-		default:
-			bp.Id = cmp.Or(fresh[line], previous[line])
-			if bp.Id == 0 {
-				s.nextBreakpoint++
-				bp.Id = s.nextBreakpoint
-			}
-			fresh[line] = bp.Id
-			bp.Message = s.locations.breakpointMessage(path, line)
-			bp.Verified = bp.Message == ""
+			rejection = "SPX supports unconditional line breakpoints"
 		}
-		result = append(result, bp)
+		if rejection != "" {
+			result[i] = dap.Breakpoint{Line: r.Line, Source: &editor, Message: rejection}
+			continue
+		}
+		id := cmp.Or(fresh[line], previous[line])
+		if id == 0 {
+			s.nextBreakpoint++
+			id = s.nextBreakpoint
+		}
+		fresh[line] = id
+		result[i] = s.breakpoint(path, &editor, line, id)
 	}
 	if inside {
 		s.updateBreakpoints(path, editorPath, fresh)
 	}
 	s.respond(q, &dap.SetBreakpointsResponse{Body: dap.SetBreakpointsResponseBody{Breakpoints: result}})
+}
+
+// Requests and reload events report the same editor location and verification.
+func (s *session) breakpoint(path string, editor *dap.Source, line, id int) dap.Breakpoint {
+	message := s.locations.breakpointMessage(path, line)
+	return dap.Breakpoint{
+		Id: id, Source: editor, Line: line - s.lineOffset,
+		Verified: message == "", Message: message,
+	}
 }
 
 func (s *session) updateBreakpoints(path, editorPath string, points map[int]int) {
@@ -119,9 +130,8 @@ func (s *session) setLocations(locations executableLines) {
 		for editorPath, points := range file {
 			editor := source(editorPath)
 			for line, id := range points {
-				message := locations.breakpointMessage(path, line)
-				if message != previous.breakpointMessage(path, line) {
-					bp := dap.Breakpoint{Id: id, Line: line - s.lineOffset, Source: &editor, Verified: message == "", Message: message}
+				bp := s.breakpoint(path, &editor, line, id)
+				if bp.Message != previous.breakpointMessage(path, line) {
 					s.event("breakpoint", &dap.BreakpointEvent{Body: dap.BreakpointEventBody{Reason: "changed", Breakpoint: bp}})
 				}
 			}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -224,15 +225,16 @@ func TestRebindReplacesAllExecutableLines(t *testing.T) {
 	root := realDir(t.TempDir())
 	a, b, empty := filepath.Join(root, "A.spx"), filepath.Join(root, "B.spx"), filepath.Join(root, "Empty.spx")
 	s, _ := newBreakpointSession(root)
+	s.lineOffset = 1 // Editor line 2 maps to script line 3.
 	const waiting = "Waiting for script to load"
 	const missing = "No executable script expression on this line"
-	first := setEditorBreakpoints(t, s, a, 3)[0]
+	first := setEditorBreakpoints(t, s, a, 2)[0]
 	if first.Verified || first.Message != waiting {
 		t.Fatalf("before bind: %+v", first)
 	}
 	s.setLocations(executableLines{a: {3}, empty: {}})
 	for _, path := range []string{b, empty} {
-		bp := setEditorBreakpoints(t, s, path, 3)[0]
+		bp := setEditorBreakpoints(t, s, path, 2)[0]
 		if bp.Verified || bp.Message != missing {
 			t.Fatalf("new breakpoint in %s: %+v", path, bp)
 		}
@@ -256,8 +258,11 @@ func TestRebindReplacesAllExecutableLines(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := msg.(*dap.BreakpointEvent).Body.Breakpoint
-		if got.Id != first.Id || got.Source.Path != a || got.Line != 3 || got.Verified != tt.verified || got.Message != tt.message {
+		if got.Id != first.Id || got.Source.Path != a || got.Line != 2 || got.Verified != tt.verified || got.Message != tt.message {
 			t.Fatalf("after location table %v: %+v", tt.files, got)
+		}
+		if requested := setEditorBreakpoints(t, s, a, 2)[0]; !reflect.DeepEqual(got, requested) {
+			t.Fatalf("reloaded breakpoint %+v differs from request %+v", got, requested)
 		}
 		events.Reset()
 		s.setLocations(tt.files)
