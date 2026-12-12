@@ -69,7 +69,9 @@ Preparation resolves system settings once and stores them in the plan. Omitted o
 
 Field preparation allocates pointers and interfaces only on a temporary game value. Stage plans retain direct field indices and property values, then bind the corresponding live fields during application without repeating name lookup. A failure during plan preparation publishes no sprite fields, prototypes or shapes, applies no fonts and allocates no engine objects. Empty groups do not read prototypes; failed monitor bindings are skipped, and BGM or optional decorator failures remain nonfatal.
 
-Application follows this order: fonts and runtime/physics settings → sprite proxies → prepared tilemap data → display and camera → tilemap geometry, decorators and audio → stage instances → queued bootstrap work. New-format tilemaps are submitted to the Godot path API when their prepared data is installed; Godot rereads their files. BGM remains lazily loaded, so the plan is not an immutable snapshot of all assets. Backend failures during application can leave partial state; the plan does not provide full engine rollback.
+Application applies fonts and runtime settings first, including physics. It then installs the prepared tilemap, binds sprite proxies, configures the display and camera, applies map contents and audio, creates stage instances and queues bootstrap work. Background music still loads on demand.
+
+For a directory tilemap, Godot rereads the JSON path through `ReplaceTilemap`. If parsing or attaching a layer fails, the active layers, decorators and map name stay in place. A successful replacement retires the old layers even when the new map has the same name. Go then clears the old decorators and publishes the new metadata. The runtime must include the replacement binding. Optional decorators, unsupported tileset sources and failures elsewhere in project setup retain their existing behavior.
 
 ### Runtime assets and sprite layouts
 
