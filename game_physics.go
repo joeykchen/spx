@@ -162,9 +162,9 @@ func (p *Game) setupTouchEntries(inits []Sprite) {
 	p.touchEntries = entries
 }
 
-func (p *Game) refreshTouchFilters() {
+func (p *Game) refreshTouchFilters() bool {
 	if !p.autoTouchLayers || len(p.touchEntries) == 0 {
-		return
+		return true
 	}
 
 	entries := p.touchEntries
@@ -176,7 +176,7 @@ func (p *Game) refreshTouchFilters() {
 			filter, ok := p.touchFilters[target]
 			if !ok {
 				engine.Panic("Unknown sprite " + target)
-				return
+				return false
 			}
 			masksByLayer[entry.filter.layerIndex()] |= filter.Layer
 		}
@@ -184,17 +184,24 @@ func (p *Game) refreshTouchFilters() {
 
 	// Commit all validated masks before proxy writes.
 	for _, entry := range entries {
-		entry.filter.Mask = masksByLayer[entry.filter.layerIndex()]
-		spxlog.Debug("Touch filter: name=%s, layer=%d, mask=%d", entry.sprite.name, entry.filter.Layer, entry.filter.Mask)
+		mask := masksByLayer[entry.filter.layerIndex()]
+		if entry.filter.Mask != mask {
+			entry.filter.Mask = mask
+			spxlog.Debug("Touch filter: name=%s, layer=%d, mask=%d", entry.sprite.name, entry.filter.Layer, mask)
+		}
 	}
 
 	engine.WaitMainThread(func() {
 		for _, entry := range entries {
-			if proxy := entry.sprite.runtimeState.proxy; proxy != nil {
-				entry.sprite.physics().syncTriggerFilters(proxy)
+			// Instances can share a filter but have different proxy lifetimes.
+			proxy := entry.sprite.runtimeState.proxy
+			physics := entry.sprite.physics()
+			if proxy != nil && !physics.triggerFiltersCurrent(proxy, entry.filter) {
+				physics.syncTriggerFilters(proxy)
 			}
 		}
 	})
+	return true
 }
 
 func (p *Game) buildTouchFilters() map[string]*touchFilter {
