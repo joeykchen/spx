@@ -18,7 +18,6 @@ package command
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 )
 
@@ -131,8 +130,6 @@ func (cmd *CmdTool) prepareCommand(spec commandSpec, fsRelDir, dstRelDir string)
 	if err := cmd.CheckEnv(); err != nil {
 		return err
 	}
-	// Work around goplus/spx#619.
-	os.Setenv("GODEBUG", "asyncpreemptoff=1")
 	cmd.WebDir = filepath.Join(cmd.ProjectDir, ".builds", "web")
 	if spec.setup == webExportSetup {
 		return nil

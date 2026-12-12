@@ -455,6 +455,8 @@ func TestRunCmdBuildsOnceBeforeImportAndAction(t *testing.T) {
 		)
 	}
 	cases = append(cases,
+		testCase{name: "editor failure", command: "editor", failure: "run", want: built + " import run", errorContext: "gdspxtest"},
+		testCase{name: "pack export failure", command: "exportpack", failure: "run", want: "import run", errorContext: "gdspxtest"},
 		testCase{name: "pack fresh", command: "exportpack", want: "import run"},
 		testCase{name: "pack cached", command: "exportpack", cache: true, want: "run"},
 		testCase{name: "pack import failure", command: "exportpack", failure: "import", want: "import", errorContext: "godot import failed"},
@@ -511,6 +513,13 @@ case "$tool:$1" in
     gdspx*) action=run; for arg in "$@"; do if [ "$arg" = --import ]; then action=import; fi; done ;;
     *) exit 97 ;;
 esac
+expected="panicnil=1,asyncpreemptoff=0"
+case "$action:$*" in
+    run:*--recovery-mode*) ;;
+    run:*) expected="$expected,asyncpreemptoff=1" ;;
+    tinygo:*) expected=gotypesalias=0 ;;
+esac
+if [ "$GODEBUG" != "$expected" ]; then echo "unexpected $action GODEBUG=$GODEBUG" >&2; exit 98; fi
 printf '%s\n' "$action" >> "$SPX_TEST_ORDER_LOG"
 count=0
 while IFS= read -r previous; do
@@ -535,9 +544,10 @@ fi
 			t.Setenv(projectImportTimeoutEnvVar, "0")
 			t.Setenv("SPX_TEST_ORDER_LOG", logPath)
 			t.Setenv("SPX_TEST_ORDER_FAIL", tt.failure)
-			for _, key := range []string{"GOOS", "GOARCH", "GODEBUG"} {
-				t.Setenv(key, "")
-			}
+			t.Setenv("GOOS", "")
+			t.Setenv("GOARCH", "")
+			const debug = "panicnil=1,asyncpreemptoff=0"
+			t.Setenv("GODEBUG", debug)
 			setTestCommandLine(t, "spx", tt.command, "--path", project, "--tags", tt.tags)
 
 			cmd := &CmdTool{}
@@ -549,12 +559,29 @@ fi
 			} else if err == nil || !strings.Contains(err.Error(), tt.errorContext) {
 				t.Fatalf("RunCmd error = %v, want %q", err, tt.errorContext)
 			}
+			if got := os.Getenv("GODEBUG"); got != debug {
+				t.Fatalf("RunCmd changed GODEBUG to %q, want %q", got, debug)
+			}
+			if tt.failure == "run" {
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 23 || !strings.Contains(err.Error(), cmd.ProjectDir) {
+					t.Fatalf("RunCmd error = %v, want export directory and exit 23", err)
+				}
+			}
 			data, err := os.ReadFile(logPath)
 			if err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
 			}
 			if got := strings.Join(strings.Fields(string(data)), " "); got != tt.want {
 				t.Fatalf("command order = %q, want %q", got, tt.want)
+			}
+			if tt.command == "editor" && tt.failure == "run" {
+				// A recovery-mode export after an editor failure must inherit the original settings.
+				t.Setenv("SPX_TEST_ORDER_FAIL", "")
+				setTestCommandLine(t, "spx", "exportpack", "--path", project)
+				if err := cmd.RunCmd("spx", ".spx", "test", webExportTestFS, "template/project", "project"); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

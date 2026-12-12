@@ -477,8 +477,19 @@ func TestRunCmdMobileExportsBuildOnce(t *testing.T) {
 					}
 					var steps []string
 					for _, line := range strings.Split(strings.TrimSpace(readTestFile(t, logPath)), "\n") {
-						step, _, _ := strings.Cut(line, "|")
+						fields := strings.Split(line, "|")
+						step := fields[0]
 						steps = append(steps, step)
+						var wantDebug string
+						switch step {
+						case "import", "export":
+							wantDebug = "asyncpreemptoff=1"
+						case "go:darwin:amd64", "go:darwin:arm64":
+							wantDebug = "cgocheck=0,asyncpreemptoff=1,panicnil=1"
+						}
+						if got := fields[7]; got != wantDebug {
+							t.Errorf("%s GODEBUG = %q, want %q", step, got, wantDebug)
+						}
 					}
 					if got := strings.Join(steps, " "); got != tt.want {
 						t.Fatalf("command order = %q, want %q", got, tt.want)
@@ -669,7 +680,7 @@ case "$tool" in
     esac ;;
   adb) step="adb:$1" ;;
 esac
-printf '%s|%s|%s|%s|%s|%s|%s\n' "$step" "$PWD" "$*" "${CGO_ENABLED-}" "${CC-}" "${CGO_CFLAGS-}" "${CGO_LDFLAGS-}" >> "$SPX_MOBILE_LOG"
+printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$step" "$PWD" "$*" "${CGO_ENABLED-}" "${CC-}" "${CGO_CFLAGS-}" "${CGO_LDFLAGS-}" "${GODEBUG-}" >> "$SPX_MOBILE_LOG"
 count=0
 while IFS='|' read -r previous rest; do
   if [ "$previous" = "$step" ]; then count=$((count + 1)); fi

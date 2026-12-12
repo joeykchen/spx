@@ -59,7 +59,7 @@ Release rejects later lookups and queued calls but does not wait for calls that 
 
 Binding generation prepares headers and parses the source ABI in memory, renders and formats all targets into one output plan, then publishes the plan. It does not use the checked-in ABI header as temporary storage. Rendering or validation failure leaves published output unchanged. Publication is not a multi-file filesystem transaction: an I/O failure during commit can still leave a partially written set. See [code generation](./code_generator.md).
 
-CLI path resolution does not change process cwd. Commands receive their source or generated-project directory explicitly. Project preparation returns errors to command orchestration and cleans up temporary source after dependency resolution. Tests and command paths can reuse preparation without changing the caller's cwd. Legacy execution helpers still contain `Fatalf`, and command dispatch still sets `GODEBUG`; those broader process effects have not been migrated.
+CLI path resolution does not change process cwd. Commands receive their source or generated-project directory explicitly. Project preparation returns errors to command orchestration and cleans up temporary source after dependency resolution. Command helpers return errors so callers can finish cleanup before the CLI chooses an exit code. The workaround for goplus/spx#619 sets `GODEBUG` only for native engine subprocesses. TinyGo and iOS builds keep their own settings.
 
 ### Project load plan
 
