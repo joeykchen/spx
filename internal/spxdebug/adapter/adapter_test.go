@@ -707,9 +707,12 @@ func TestInspectSuspendedCalls(t *testing.T) {
 	}
 	evaluate(caller, "this.scores", false)
 	evaluate(top, "len(this.scores)", false)
-	page := s.stopped.variables(dap.VariablesArguments{VariablesReference: ref, Start: 1, Count: 1, Filter: "indexed"})
-	if len(page.Variables) != 1 || page.Variables[0].EvaluateName != "this.scores[1]" {
-		t.Fatalf("paged indexed children: %+v", page)
+	for _, path := range []string{"scores", "this.scores"} {
+		parent := evaluate(top, path, true)
+		page := s.stopped.variables(dap.VariablesArguments{VariablesReference: parent.VariablesReference, Start: 1, Count: 1, Filter: "indexed"})
+		if parent.IndexedVariables != 2 || len(page.Variables) != 1 || page.Variables[0].EvaluateName != path+"[1]" {
+			t.Fatalf("indexed children of %s: %+v", path, page)
+		}
 	}
 	if got := s.stopped.variables(dap.VariablesArguments{VariablesReference: ref, Filter: "named"}); len(got.Variables) != 0 {
 		t.Fatalf("named filter returned indexed values: %+v", got)
@@ -732,17 +735,20 @@ func TestInspectSuspendedCalls(t *testing.T) {
 
 func TestStructuredMapKeyHasNoEvaluateName(t *testing.T) {
 	s := session{}
-	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{
-		Name: "table", Children: []spxdebug.Variable{{
-			Name: "entry 0", Children: []spxdebug.Variable{{Name: "key", Value: "complex key"}, {Name: "value", Value: "42"}},
-		}},
-	}}}})
+	entries := []spxdebug.Variable{
+		{Name: "entry 0", Children: []spxdebug.Variable{{Name: "key", Value: "complex key"}, {Name: "value", Value: "42"}}},
+		{Name: `["ok"]`, Value: "7"},
+	}
+	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{Name: "table", Children: entries}}}})
 	frame := stop.locals[stop.frames[0].Id]
 	table := frame.expressions["table"]
 	entry := stop.groups[table.VariablesReference].vars[0]
 	pair := stop.groups[entry.VariablesReference].vars
-	if entry.EvaluateName != "" || len(frame.expressions) != 1 || len(pair) != 2 || pair[1].EvaluateName != "" || pair[1].Value != "42" {
+	if entry.EvaluateName != "" || len(frame.expressions) != 2 || len(pair) != 2 || pair[1].EvaluateName != "" || pair[1].Value != "42" {
 		t.Fatalf("map entry %+v, children %+v, captured paths %v", entry, pair, frame.expressions)
+	}
+	if sibling := frame.expressions[`table["ok"]`]; sibling == nil || sibling.Value != "7" {
+		t.Fatalf("missing literal map entry: %+v", sibling)
 	}
 }
 

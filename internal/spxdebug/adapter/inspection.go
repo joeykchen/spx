@@ -5,7 +5,6 @@ package adapter
 import (
 	"go/token"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/google/go-dap"
@@ -50,11 +49,11 @@ func (s *session) evaluate(q *dap.EvaluateRequest) {
 		s.reject(q, "No suspended script to inspect")
 		return
 	}
-	id := q.Arguments.FrameId
-	if id == 0 {
-		id = s.stopped.frames[0].Id
+	frameID := q.Arguments.FrameId
+	if frameID == 0 {
+		frameID = s.stopped.frames[0].Id
 	}
-	v := s.stopped.locals[id].expressions[strings.TrimSpace(q.Arguments.Expression)]
+	v := s.stopped.locals[frameID].expressions[strings.TrimSpace(q.Arguments.Expression)]
 	if v == nil {
 		s.reject(q, "No captured variable with this name or field/index path in the selected frame")
 		return
@@ -72,27 +71,27 @@ func (s *session) newHandle() int {
 
 func (s *session) inspect(frames []spxdebug.Frame) *inspection {
 	stop := &inspection{
-		frames: slices.Grow([]dap.StackFrame(nil), len(frames)),
+		frames: make([]dap.StackFrame, len(frames)),
 		locals: make(map[int]frameVariables),
 		groups: make(map[int]variableGroup),
 	}
-	for _, f := range frames {
-		name := f.Function
+	for i, frame := range frames {
+		name := frame.Function
 		if name == "" {
-			name = filepath.Base(f.Source)
+			name = filepath.Base(frame.Source)
 		}
-		id := s.newHandle()
-		stop.frames = append(stop.frames, dap.StackFrame{
-			Id: id, Name: name, Source: s.frameSource(f.Source, f.Line),
-			Line: f.Line - s.lineOffset, Column: s.firstColumn,
-		})
-		vars := scriptVariables(f)
+		frameID := s.newHandle()
+		stop.frames[i] = dap.StackFrame{
+			Id: frameID, Name: name, Source: s.frameSource(frame.Source, frame.Line),
+			Line: frame.Line - s.lineOffset, Column: s.firstColumn,
+		}
+		vars := scopeVariables(frame)
 		if len(vars) == 0 {
 			continue
 		}
 		expressions := make(map[string]*dap.Variable)
-		stop.locals[id] = frameVariables{
-			root:        stop.addGroup(s, vars, false, "", expressions),
+		stop.locals[frameID] = frameVariables{
+			root:        stop.addGroup(s, nil, vars, expressions),
 			expressions: expressions,
 		}
 	}
@@ -101,21 +100,22 @@ func (s *session) inspect(frames []spxdebug.Frame) *inspection {
 
 // XGo resolves an unqualified name to the innermost local before looking on
 // the receiver. Keep the qualified path available even when a local hides it.
-func scriptVariables(frame spxdebug.Frame) []spxdebug.Variable {
-	if frame.Receiver == nil {
+func scopeVariables(frame spxdebug.Frame) []spxdebug.Variable {
+	receiver := frame.Receiver
+	if receiver == nil {
 		return frame.Variables
 	}
-	vars := make([]spxdebug.Variable, 0, len(frame.Variables)+len(frame.Receiver.Children)+1)
+	vars := make([]spxdebug.Variable, 0, len(frame.Variables)+len(receiver.Children)+1)
 	vars = append(vars, frame.Variables...)
 	locals := make(map[string]bool, len(vars))
 	for _, v := range vars {
 		locals[v.Name] = true
 	}
-	if !locals[frame.Receiver.Name] {
-		locals[frame.Receiver.Name] = true
-		vars = append(vars, *frame.Receiver)
+	if !locals[receiver.Name] {
+		locals[receiver.Name] = true
+		vars = append(vars, *receiver)
 	}
-	for _, field := range frame.Receiver.Children {
+	for _, field := range receiver.Children {
 		if !locals[field.Name] {
 			vars = append(vars, field)
 		}
@@ -123,44 +123,46 @@ func scriptVariables(frame spxdebug.Frame) []spxdebug.Variable {
 	return vars
 }
 
-func (stop *inspection) addGroup(s *session, values []spxdebug.Variable, indexed bool, prefix string, expressions map[string]*dap.Variable) int {
+// A nil parent denotes the frame's root scope.
+func (stop *inspection) addGroup(s *session, parent *dap.Variable, values []spxdebug.Variable, expressions map[string]*dap.Variable) int {
 	if len(values) == 0 {
 		return 0
 	}
 	vars := make([]dap.Variable, len(values))
 	for i, value := range values {
-		// Only expose paths that can be looked up in this very snapshot.
-		name := variablePath(prefix, value.Name)
-		childExpressions := expressions
-		if name == "" || expressions == nil {
-			name, childExpressions = "", nil
+		vars[i] = dap.Variable{
+			Name: value.Name, Type: value.Type, Value: value.Value,
+			EvaluateName: evaluateName(parent, value.Name),
 		}
-		ref := stop.addGroup(s, value.Children, value.Indexed, name, childExpressions)
-		vars[i] = dap.Variable{Name: value.Name, Type: value.Type, Value: value.Value, EvaluateName: name, VariablesReference: ref}
 		v := &vars[i]
 		if value.Indexed {
 			v.IndexedVariables = len(value.Children)
 		} else {
 			v.NamedVariables = len(value.Children)
 		}
-		if name != "" {
-			expressions[name] = v
+		v.VariablesReference = stop.addGroup(s, v, value.Children, expressions)
+		if v.EvaluateName != "" {
+			expressions[v.EvaluateName] = v
 		}
 	}
-	id := s.newHandle()
-	stop.groups[id] = variableGroup{indexed: indexed, vars: vars}
-	return id
+	ref := s.newHandle()
+	stop.groups[ref] = variableGroup{indexed: parent != nil && parent.IndexedVariables > 0, vars: vars}
+	return ref
 }
 
-func variablePath(parent, name string) string {
+// A display-only entry and all its descendants have no expression path.
+func evaluateName(parent *dap.Variable, name string) string {
+	if parent != nil && parent.EvaluateName == "" {
+		return ""
+	}
 	if token.IsIdentifier(name) {
-		if parent == "" {
+		if parent == nil {
 			return name
 		}
-		return parent + "." + name
+		return parent.EvaluateName + "." + name
 	}
-	if parent != "" && strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]") {
-		return parent + name
+	if parent != nil && strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]") {
+		return parent.EvaluateName + name
 	}
 	return ""
 }
