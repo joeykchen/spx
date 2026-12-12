@@ -18,6 +18,7 @@ const (
 	Breakpoints = "breakpoints"
 	Locations   = "locations"
 	Stopped     = "stopped"
+	Pause       = model.Pause
 	Continue    = model.Continue
 	StepOver    = model.StepOver
 	StepIn      = model.StepIn
@@ -41,11 +42,12 @@ type Variable = model.Variable
 // Message is one newline-delimited JSON object. Source paths in both
 // directions are relative to the project root and use slash separators.
 type Message struct {
-	Type         string           `json:"type"`
-	Token        string           `json:"token,omitempty"`
-	SupportsStep bool             `json:"supportsStep,omitempty"`
-	Breakpoints  map[string][]int `json:"breakpoints,omitempty"`
-	Locations    map[string][]int `json:"locations,omitempty"`
+	Type          string           `json:"type"`
+	Token         string           `json:"token,omitempty"`
+	SupportsStep  bool             `json:"supportsStep,omitempty"`
+	SupportsPause bool             `json:"supportsPause,omitempty"`
+	Breakpoints   map[string][]int `json:"breakpoints,omitempty"`
+	Locations     map[string][]int `json:"locations,omitempty"`
 	Stop
 }
 

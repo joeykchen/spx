@@ -34,6 +34,7 @@ type RunConfig struct {
 type Backend interface {
 	Run(game, editor context.Context, config RunConfig, events Events) error
 	SetBreakpoints(path string, lines []int)
+	Pause() error
 	Resume(action string) error
 }
 
@@ -68,11 +69,12 @@ type session struct {
 // Each run owns its event queue. Cancellation may produce final output and an
 // exit, both of which belong to the old process when restarting a session.
 type engineRun struct {
-	queue      <-chan any
-	terminate  context.CancelFunc
-	detach     context.CancelFunc
-	exitErr    error
-	terminated bool
+	queue        <-chan any
+	terminate    context.CancelFunc
+	detach       context.CancelFunc
+	exitErr      error
+	terminated   bool
+	pausePending bool
 }
 
 type executableLines map[string][]int // sorted executable lines from one program binding
@@ -255,6 +257,16 @@ func (s *session) handleEngineEvent(msg any) {
 		s.pendingStart = nil
 		s.event("process", msg)
 	case executableLines:
+		// The process can appear in the editor before its first script is
+		// bound. Forward an early pause once, never across a rebuild.
+		if s.locations != nil {
+			s.run.pausePending = false
+		} else if s.run.pausePending && !s.run.terminated {
+			if err := s.backend.Pause(); err != nil {
+				s.run.pausePending = false
+				s.event("output", outputEvent("stderr", err.Error()+"\n"))
+			}
+		}
 		// A rebuild releases the old stop without a DAP resume request.
 		if s.stopped != nil {
 			s.stopped = nil
@@ -263,6 +275,7 @@ func (s *session) handleEngineEvent(msg any) {
 		}
 		s.setLocations(msg)
 	case spxdebug.Stop:
+		s.run.pausePending = false
 		s.reportStop(msg)
 	case *dap.OutputEvent:
 		s.event("output", msg)

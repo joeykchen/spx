@@ -116,7 +116,8 @@ func handshake(conn net.Conn, token string) (*Client, error) {
 
 func exchangeHello(conn net.Conn, token string) (*Client, error) {
 	c := newClient(conn)
-	if err := c.send(spxdebug.Message{Type: spxdebug.Hello, Token: token, SupportsStep: true}, nil); err != nil {
+	hello := spxdebug.Message{Type: spxdebug.Hello, Token: token, SupportsStep: true, SupportsPause: true}
+	if err := c.send(hello, nil); err != nil {
 		return nil, err
 	}
 	// Wait for the initial snapshot so a short script cannot run past its
@@ -177,9 +178,12 @@ func (c *Client) readCommands(dec *json.Decoder) {
 		if dec.Decode(&msg) != nil {
 			return
 		}
-		if msg.Type == spxdebug.Breakpoints {
+		switch msg.Type {
+		case spxdebug.Breakpoints:
 			c.SetBreakpoints(msg.Breakpoints)
-		} else {
+		case spxdebug.Pause:
+			c.Pause()
+		default:
 			c.Resume(msg.Type)
 		}
 	}

@@ -26,14 +26,16 @@ type Controller struct {
 
 // Each engine gets a fresh command queue and negotiates its own capabilities.
 type bridgeSession struct {
-	project      string
-	events       Events
-	supportsStep bool
+	project       string
+	events        Events
+	supportsStep  bool
+	supportsPause bool
 
 	// Coalesce updates and always send the latest snapshot before resuming.
 	changed            chan struct{}
 	breakpointsChanged bool
 	resume             string
+	pause              bool
 }
 
 func (c *Controller) SetBreakpoints(path string, lines []int) {
@@ -56,6 +58,21 @@ func (c *Controller) SetBreakpoints(path string, lines []int) {
 	}
 }
 
+// Pause queues a one-shot request after any pending resume or step.
+func (c *Controller) Pause() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active == nil {
+		return errors.New("the script debugger is disconnected")
+	}
+	if !c.active.supportsPause {
+		return errors.New("reinstall the SPX CLI and native runtime bridge together to enable pause")
+	}
+	c.active.pause = true
+	c.active.notify()
+	return nil
+}
+
 func (c *Controller) Resume(action string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -69,6 +86,8 @@ func (c *Controller) Resume(action string) error {
 	case c.active.resume != "":
 		return errors.New("a script resume command is already pending")
 	}
+	// A breakpoint may have satisfied a pause before it was written.
+	c.active.pause = false
 	c.active.resume = action
 	c.active.notify()
 	return nil
@@ -117,6 +136,7 @@ func (c *Controller) servePeer(ctx, editor context.Context, conn net.Conn, ln ne
 	conn.SetReadDeadline(time.Time{})
 	ln.Close()
 	session.supportsStep = hello.SupportsStep
+	session.supportsPause = hello.SupportsPause
 	return true, c.exchange(ctx, editor, conn, dec, session)
 }
 
@@ -175,26 +195,28 @@ func (c *Controller) exchange(ctx, editor context.Context, conn net.Conn, dec *j
 }
 
 func (c *Controller) writeCommands(ctx context.Context, enc *json.Encoder, changed <-chan struct{}) error {
+	var batch []Message
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
 		}
-		for _, msg := range c.takeCommands() {
-			if err := enc.Encode(msg); err != nil {
+		batch = c.takeCommands(batch[:0])
+		for i := range batch {
+			if err := enc.Encode(&batch[i]); err != nil {
 				return err
 			}
 		}
+		clear(batch) // Release the breakpoint snapshot while the writer is idle.
 	}
 }
 
 // Send breakpoint edits (including a cleared last breakpoint) before resume.
-func (c *Controller) takeCommands() []Message {
+func (c *Controller) takeCommands(batch []Message) []Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	commands := c.active
-	var batch []Message
 	if commands.breakpointsChanged {
 		batch = append(batch, c.snapshotLocked())
 		commands.breakpointsChanged = false
@@ -202,6 +224,10 @@ func (c *Controller) takeCommands() []Message {
 	if commands.resume != "" {
 		batch = append(batch, Message{Type: commands.resume})
 		commands.resume = ""
+	}
+	if commands.pause {
+		batch = append(batch, Message{Type: Pause})
+		commands.pause = false
 	}
 	return batch
 }

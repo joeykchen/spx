@@ -214,6 +214,23 @@ func main() {
 	})
 }
 
+func TestPauseWhileWaitingForScript(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := make(chan struct{})
+		s := startScriptWith(t, firstStatement, func(run func()) {
+			<-start
+			run()
+		})
+		s.configure(nil)
+		s.Send(spxdebug.Message{Type: spxdebug.Pause})
+		synctest.Wait() // The probe is waiting for the next host callback.
+		close(start)
+		s.expectStop("main.spx", 7, "pause")
+		s.resume(spxdebug.Continue)
+		s.wait()
+	})
+}
+
 func TestUnbindInterruptsPartiallyWrittenStop(t *testing.T) {
 	game, editor := net.Pipe()
 	defer editor.Close()
@@ -307,7 +324,7 @@ func startScriptWith(t *testing.T, source string, run func(func())) *testSession
 		defer client.Close()
 		s.done <- runScript(client, ixgo.NewContext(0), source, run)
 	}()
-	if hello := s.Read("hello"); hello.Token != "secret" || !hello.SupportsStep {
+	if hello := s.Read("hello"); hello.Token != "secret" || !hello.SupportsStep || !hello.SupportsPause {
 		t.Fatalf("hello = %+v", hello)
 	}
 	return s

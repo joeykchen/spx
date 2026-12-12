@@ -26,7 +26,7 @@ import (
 type testBackend struct {
 	pid        int
 	file       string
-	resume     chan string
+	commands   chan string
 	updates    chan []int
 	launch     chan RunConfig
 	finish     chan error
@@ -41,7 +41,11 @@ func (b *testBackend) Run(ctx, editor context.Context, config RunConfig, events 
 	events.Stopped(spxdebug.Stop{Reason: "breakpoint", Frames: []spxdebug.Frame{{Source: b.file, Line: 5, Function: "Calf.Main", Variables: []spxdebug.Variable{{Name: "data", Value: "7", Type: "int"}}}}})
 	for {
 		select {
-		case action := <-b.resume:
+		case action := <-b.commands:
+			if action == spxdebug.Pause {
+				events.Stopped(spxdebug.Stop{Reason: "pause", Frames: []spxdebug.Frame{{Source: b.file, Line: 5, Function: "Calf.Main"}}})
+				continue
+			}
 			events.Output("stdout", action+"\n")
 			if action != "continue" {
 				events.Stopped(spxdebug.Stop{Reason: "step", Frames: []spxdebug.Frame{{Source: b.file, Line: 5, Function: "Calf.Main"}}})
@@ -63,11 +67,16 @@ func (b *testBackend) SetBreakpoints(path string, lines []int) {
 	}
 }
 
+func (b *testBackend) Pause() error {
+	b.commands <- spxdebug.Pause
+	return nil
+}
+
 func (b *testBackend) Resume(action string) error {
 	if b.failResume != nil {
 		return b.failResume
 	}
-	b.resume <- action
+	b.commands <- action
 	return nil
 }
 
@@ -85,6 +94,7 @@ func TestRequestsBeforeLaunch(t *testing.T) {
 		{"setBreakpoints", nil, "launched or attached project"},
 		{"configurationDone", nil, "awaiting configuration"},
 		{"terminate", nil, "No active script"},
+		{"pause", dap.PauseArguments{ThreadId: 1}, "No active script"},
 		{"restart", nil, "No active script"},
 		{"evaluate", nil, "No suspended script"},
 		{"stackTrace", nil, ""},
@@ -365,7 +375,7 @@ func TestDebugSession(t *testing.T) {
 				project = filepath.Join(root, "demo")
 			}
 			b := &testBackend{
-				file: filepath.Join(project, "Calf.spx"), resume: make(chan string, 1),
+				file: filepath.Join(project, "Calf.spx"), commands: make(chan string, 1),
 				updates: make(chan []int, 4), launch: make(chan RunConfig, 1), finish: make(chan error, 1),
 			}
 			server, client := net.Pipe()
@@ -536,6 +546,14 @@ func inspectAndStep(t *testing.T, driver *debugtest.DAPClient, file string, line
 	if v.Name != "data" || v.Value != "7" || v.Type != "int" {
 		t.Fatalf("variable: %+v", v)
 	}
+	driver.Continue(thread)
+	_ = read().(*dap.OutputEvent)
+	send("pause", dap.PauseArguments{ThreadId: thread})
+	_ = read().(*dap.PauseResponse)
+	_ = read().(*dap.OutputEvent)
+	if stop := read().(*dap.StoppedEvent).Body; stop.Reason != "pause" || stop.ThreadId != thread || len(stop.HitBreakpointIds) != 0 {
+		t.Fatalf("pause stop: %+v", stop)
+	}
 	for _, action := range []string{"next", "stepIn", "stepOut"} {
 		send(action, map[string]int{"threadId": thread})
 		if res := read().(dap.ResponseMessage).GetResponse(); res.Command != action {
@@ -565,6 +583,29 @@ func requestResponse(t *testing.T, s *session, req dap.RequestMessage) dap.Respo
 		t.Fatal(err)
 	}
 	return msg.(dap.ResponseMessage)
+}
+
+func TestPauseBeforeFirstBinding(t *testing.T) {
+	b := &testBackend{commands: make(chan string, 3)}
+	s := session{backend: b, run: &engineRun{queue: make(chan any)}, write: recordMessages(io.Discard)}
+	pause := func(thread int) bool {
+		t.Helper()
+		return requestResponse(t, &s, &dap.PauseRequest{
+			Request: dap.Request{Command: "pause"}, Arguments: dap.PauseArguments{ThreadId: thread},
+		}).GetResponse().Success
+	}
+	if pause(2) || !pause(1) || !pause(1) || len(b.commands) != 0 {
+		t.Fatal("pause must wait for the first binding on the script thread")
+	}
+	lines := executableLines{"Game.spx": {7}}
+	s.handleEngineEvent(lines)
+	if !pause(1) || len(b.commands) != 1 || <-b.commands != spxdebug.Pause {
+		t.Fatal("expected a single pause after binding")
+	}
+	s.handleEngineEvent(lines)
+	if len(b.commands) != 0 || s.run.pausePending {
+		t.Fatal("a pending pause survived a rebuild")
+	}
 }
 
 func TestRejectedStepKeepsStop(t *testing.T) {
@@ -630,7 +671,7 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 
 func TestRebindReleasesSuspendedScript(t *testing.T) {
 	var out bytes.Buffer
-	s := session{write: recordMessages(&out)}
+	s := session{write: recordMessages(&out), run: &engineRun{}}
 	client := debugtest.NewDAPClient(t, nil, &out)
 	lines := executableLines{"Game.spx": {7}}
 	stop := spxdebug.Stop{Reason: "breakpoint", Frames: []spxdebug.Frame{{
