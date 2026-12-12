@@ -46,6 +46,8 @@ Run `spx run --debug --path tutorial/00-Hello` from the repository root. Set a b
 
 | Control | What happens |
 | --- | --- |
+| Pause (F6) | Stop before the next script statement. If the game is waiting for input, trigger an event, such as clicking the calf in `03-Clone`. A breakpoint on that statement takes precedence. |
+| Continue (F5) | Resume the suspended script. |
 | Step Over (F10) | Run the current line. Pause at the next executable script line in the same invocation or its caller. |
 | Step Into (F11) | Enter a script function called on the current line. A call implemented entirely in the engine runs until control reaches script source again. |
 | Step Out (Shift+F11) | Finish the current script invocation and pause in its script caller. From an event with no script caller, run until a breakpoint or the end of the game. |

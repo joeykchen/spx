@@ -60,7 +60,7 @@ func readBridgeMessage(t *testing.T, dec *json.Decoder, kind string) Message {
 }
 
 func startBridgeExchange(t *testing.T, c *Controller, host net.Conn, project string, events Events) <-chan error {
-	session := &bridgeSession{project: project, events: events, supportsStep: true}
+	session := &bridgeSession{project: project, events: events, supportsStep: true, supportsPause: true}
 	done := make(chan error, 1)
 	go func() {
 		defer host.Close()
@@ -154,7 +154,11 @@ func TestControllerReconnect(t *testing.T) {
 	project := t.TempDir()
 	var c Controller
 	c.SetBreakpoints(filepath.Join(project, "Sprite.spx"), []int{7})
-	for _, supportsStep := range []bool{false, true} {
+	for _, hello := range []Message{
+		{Type: Hello},
+		{Type: Hello, SupportsStep: true},
+		{Type: Hello, SupportsStep: true, SupportsPause: true},
+	} {
 		ln := bridgeListener(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
@@ -163,7 +167,7 @@ func TestControllerReconnect(t *testing.T) {
 			connected, _ := c.Serve(ctx, t.Context(), ln, "session", project, nil)
 			done <- connected
 		}()
-		hello := Message{Type: Hello, Token: "stale", SupportsStep: supportsStep}
+		hello.Token = "stale"
 		dialBridge(t, ln, hello).Close()
 		hello.Token = "session"
 		peer := dialBridge(t, ln, hello)
@@ -174,10 +178,13 @@ func TestControllerReconnect(t *testing.T) {
 		if err := c.Resume("invalid"); err == nil {
 			t.Fatal("queued unknown command")
 		}
-		if err := c.Resume(StepIn); (err == nil) != supportsStep {
-			t.Fatalf("stepIn with runtime support %t: %v", supportsStep, err)
+		if err := c.Pause(); (err == nil) != hello.SupportsPause {
+			t.Fatalf("pause with runtime support %t: %v", hello.SupportsPause, err)
 		}
-		if !supportsStep {
+		if err := c.Resume(StepIn); (err == nil) != hello.SupportsStep {
+			t.Fatalf("stepIn with runtime support %t: %v", hello.SupportsStep, err)
+		}
+		if !hello.SupportsStep {
 			if err := c.Resume(Continue); err != nil {
 				t.Fatal(err)
 			}
@@ -349,16 +356,33 @@ func TestControllerKeepsActiveBridge(t *testing.T) {
 
 		c.SetBreakpoints(filepath.Join(project, "Bullet.spx"), []int{8})
 		synctest.Wait() // The writer is waiting for the engine to read its new snapshot.
+		if err := c.Pause(); err != nil {
+			t.Fatal(err)
+		}
+		// A breakpoint won the race with pause. Continuing from it must
+		// cancel that unsent pause.
+		if err := c.Resume(Continue); err != nil {
+			t.Fatal(err)
+		}
+		if msg := readBridgeMessage(t, dec, Breakpoints); !slices.Equal(msg.Breakpoints["Bullet.spx"], []int{8}) {
+			t.Fatalf("updated snapshot = %+v", msg)
+		}
+		readBridgeMessage(t, dec, Continue)
+		c.SetBreakpoints(filepath.Join(project, "Bullet.spx"), nil)
+		synctest.Wait()
+		// A fresh pause queued immediately after a step must follow it.
 		if err := c.Resume(StepIn); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.Resume(Continue); err == nil {
 			t.Fatal("replaced a pending step with continue")
 		}
-		if msg := readBridgeMessage(t, dec, Breakpoints); !slices.Equal(msg.Breakpoints["Bullet.spx"], []int{8}) {
-			t.Fatalf("updated snapshot = %+v", msg)
+		if err := c.Pause(); err != nil {
+			t.Fatal(err)
 		}
+		readBridgeMessage(t, dec, Breakpoints)
 		readBridgeMessage(t, dec, StepIn)
+		readBridgeMessage(t, dec, Pause)
 		engine.Close()
 		if err := <-done; err != nil {
 			t.Fatal(err)

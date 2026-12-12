@@ -61,6 +61,8 @@ func (s *session) handleRequest(ctx context.Context, req dap.RequestMessage) {
 		s.respond(q, &dap.VariablesResponse{Body: s.stopped.variables(q.Arguments)})
 	case *dap.EvaluateRequest:
 		s.evaluate(q)
+	case *dap.PauseRequest:
+		s.pause(q)
 	case *dap.ContinueRequest:
 		s.resume(q, q.Arguments.ThreadId, &dap.ContinueResponse{Body: dap.ContinueResponseBody{AllThreadsContinued: true}})
 	case *dap.NextRequest:
@@ -144,6 +146,26 @@ func (s *session) configure(mode string, args launchArguments) error {
 		s.config.Headless = *args.Headless
 	}
 	return nil
+}
+
+func (s *session) pause(q *dap.PauseRequest) {
+	if s.run.queue == nil || s.run.terminated || s.config.NoDebug || q.Arguments.ThreadId != scriptThreadID {
+		s.reject(q, "No active script to pause on this thread")
+		return
+	}
+	if s.stopped != nil || s.run.pausePending {
+		s.respond(q, &dap.PauseResponse{})
+		return
+	}
+	if s.locations != nil {
+		if err := s.backend.Pause(); err != nil {
+			s.reject(q, err.Error())
+			return
+		}
+	}
+	s.run.pausePending = true
+	s.respond(q, &dap.PauseResponse{})
+	s.event("output", outputEvent("console", "Pause requested. Waiting for the next script statement.\n"))
 }
 
 func (s *session) resume(q dap.RequestMessage, threadID int, response dap.ResponseMessage) {
