@@ -17,6 +17,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/pkg/time"
+	"github.com/goplus/ixgo/xgodebug"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
 	"github.com/goplus/spx/v4/internal/spxdebug"
@@ -272,8 +273,7 @@ func TestResumeDiscardsQueuedStop(t *testing.T) {
 }
 
 func runScript(c *Client, ctx *ixgo.Context, source string, run func(func())) error {
-	ctx.SetDebug(c.Debug)
-	ctx.SetFuncHook(c.Enter, c.Leave)
+	xgodebug.Install(ctx, c)
 	pkg, bind, err := c.LoadScript(ctx, []byte(source))
 	if err != nil {
 		return err

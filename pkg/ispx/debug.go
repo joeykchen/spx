@@ -18,6 +18,7 @@ package ispx
 
 import (
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/xgodebug"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -27,9 +28,7 @@ import (
 // the source and return a callback that binds its final, optimized SSA.
 // Enter and Leave track interpreted calls. A debugger that pauses execution
 // should implement Unbind() to release its callbacks on shutdown or rebuild.
-type ScriptDebugger interface {
-	Debug(info *ixgo.DebugInfo)
-}
+type ScriptDebugger = xgodebug.Observer
 
 type debuggerBinding struct {
 	unbind  func()
@@ -39,19 +38,6 @@ type debuggerBinding struct {
 // WithScriptDebugger generates SSA debug references for this interpreter.
 func WithScriptDebugger(debugger ScriptDebugger) InitOption {
 	return func(options *initOptions) { options.debugger = debugger }
-}
-
-func installScriptDebugger(ctx *ixgo.Context, debugger ScriptDebugger) {
-	if debugger == nil {
-		return
-	}
-	ctx.SetDebug(debugger.Debug)
-	if hooks, ok := debugger.(interface {
-		Enter(*ixgo.FuncInfo)
-		Leave(*ixgo.FuncInfo)
-	}); ok {
-		ctx.SetFuncHook(hooks.Enter, hooks.Leave)
-	}
 }
 
 func loadScript(ctx *ixgo.Context, source []byte, debugger ScriptDebugger) (*ssa.Package, func(), error) {
