@@ -19,6 +19,7 @@ package projectarchive
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -787,5 +788,68 @@ func assertArchiveTestFile(t *testing.T, name, want string) {
 	}
 	if got := string(data); got != want {
 		t.Fatalf("file %q = %q, want %q", name, got, want)
+	}
+}
+
+func TestArchiveIndependentDeflateStreams(t *testing.T) {
+	// Construct the canonical ZIP with a fresh compressor for each entry.
+	data := bytes.Repeat([]byte{0xff, 0, 0x80, 1, 2, 3}, 20000)
+	s := snapshot{
+		limits: resolvedLimits{maxArchiveBytes: defaultMaxArchiveBytes},
+		entries: []collectedEntry{
+			{name: "a.bin", data: data},
+			{name: "b.bin", data: data},
+			{name: "empty"},
+			{name: "index.json", data: []byte(`{"name":"sprite"}`)},
+		},
+	}
+	var want bytes.Buffer
+	z := zip.NewWriter(&want)
+	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(w, flate.BestCompression)
+	})
+	for _, entry := range s.entries {
+		h := &zip.FileHeader{Name: entry.name, Method: zip.Deflate, Modified: canonicalZipTime}
+		h.SetMode(0o644)
+		w, err := z.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(entry.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			var got bytes.Buffer
+			digest, err := s.writeZIP(&got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Bytes(), want.Bytes()) || digest != Digest(sha256.Sum256(want.Bytes())) {
+				t.Fatal("archive bytes or digest changed with compressor reuse")
+			}
+		})
+	}
+}
+
+func BenchmarkArchiveSmallFiles(b *testing.B) {
+	s := snapshot{limits: resolvedLimits{maxArchiveBytes: defaultMaxArchiveBytes}}
+	for i := range 500 {
+		s.entries = append(s.entries, collectedEntry{
+			name: fmt.Sprintf("sprites/%d/index.json", i),
+			data: fmt.Appendf(nil, `{"id":%d,"imageWidth":64,"imageHeight":64}`, i),
+		})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := s.writeZIP(io.Discard); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
