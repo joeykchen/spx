@@ -257,6 +257,12 @@ func (msg *wireEvent) resolveLocations(project string) map[string][]int {
 	locations := make(map[string][]int, len(msg.Locations))
 	for file, lines := range msg.Locations {
 		if path, ok := sourcePath(project, file); ok {
+			// Different wire names can resolve to the same project file.
+			if previous, exists := locations[path]; exists {
+				lines = append(previous, lines...)
+				slices.Sort(lines)
+				lines = slices.Compact(lines)
+			}
 			locations[path] = lines
 		}
 	}
@@ -274,6 +280,9 @@ func (msg *wireEvent) resolveStop(project string) (Stop, error) {
 		path, ok := sourcePath(project, frame.Source)
 		if !ok {
 			return Stop{}, fmt.Errorf("invalid script source %q", frame.Source)
+		}
+		if frame.Line < 1 {
+			return Stop{}, fmt.Errorf("invalid script line %d in %q", frame.Line, frame.Source)
 		}
 		msg.Frames[i].Source = path
 	}

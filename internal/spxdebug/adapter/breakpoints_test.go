@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -102,15 +103,21 @@ func TestFileAliasBreakpoints(t *testing.T) {
 		t.Fatalf("engine breakpoints %v", got)
 	}
 	s.setLocations(executableLines{internal: {3, 5, 6}})
+	delete(b.lines, internal) // Observe only updates after binding.
 	if got := setEditorBreakpoints(t, s, second, 5, 6); !got[0].Verified || got[0].Id != c[0].Id {
 		t.Fatalf("verified breakpoints: %+v", got)
+	}
+	if _, resent := b.lines[internal]; resent {
+		t.Fatal("reverification resent unchanged engine breakpoints")
 	}
 	if ids := s.breakpoints[internal].hitIDs(5); !slices.Equal(ids, []int{a[1].Id, c[0].Id}) {
 		t.Fatalf("shared line hit IDs %v", ids)
 	}
-	frame := s.inspect([]spxdebug.Frame{{Source: internal, Line: 6}}).frames[0]
-	if frame.Source.Path != second {
-		t.Fatalf("step focused %q", frame.Source.Path)
+	frames := s.inspect([]spxdebug.Frame{
+		{Source: internal, Line: 5}, {Source: internal, Line: 5}, {Source: internal, Line: 6},
+	}).frames
+	if frames[0].Id == frames[1].Id || frames[0].Source.Path != first || frames[1].Source.Path != first || frames[2].Source.Path != second {
+		t.Fatalf("recursive frames did not preserve editor aliases: %+v", frames)
 	}
 	setEditorBreakpoints(t, s, first)
 	if got := b.lines[internal]; !slices.Equal(got, []int{5, 6}) {
@@ -224,15 +231,16 @@ func TestRebindReplacesAllExecutableLines(t *testing.T) {
 	root := realDir(t.TempDir())
 	a, b, empty := filepath.Join(root, "A.spx"), filepath.Join(root, "B.spx"), filepath.Join(root, "Empty.spx")
 	s, _ := newBreakpointSession(root)
+	s.lineOffset = 1 // Editor line 2 maps to script line 3.
 	const waiting = "Waiting for script to load"
 	const missing = "No executable script expression on this line"
-	first := setEditorBreakpoints(t, s, a, 3)[0]
+	first := setEditorBreakpoints(t, s, a, 2)[0]
 	if first.Verified || first.Message != waiting {
 		t.Fatalf("before bind: %+v", first)
 	}
 	s.setLocations(executableLines{a: {3}, empty: {}})
 	for _, path := range []string{b, empty} {
-		bp := setEditorBreakpoints(t, s, path, 3)[0]
+		bp := setEditorBreakpoints(t, s, path, 2)[0]
 		if bp.Verified || bp.Message != missing {
 			t.Fatalf("new breakpoint in %s: %+v", path, bp)
 		}
@@ -256,8 +264,11 @@ func TestRebindReplacesAllExecutableLines(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := msg.(*dap.BreakpointEvent).Body.Breakpoint
-		if got.Id != first.Id || got.Source.Path != a || got.Line != 3 || got.Verified != tt.verified || got.Message != tt.message {
+		if got.Id != first.Id || got.Source.Path != a || got.Line != 2 || got.Verified != tt.verified || got.Message != tt.message {
 			t.Fatalf("after location table %v: %+v", tt.files, got)
+		}
+		if requested := setEditorBreakpoints(t, s, a, 2)[0]; !reflect.DeepEqual(got, requested) {
+			t.Fatalf("reloaded breakpoint %+v differs from request %+v", got, requested)
 		}
 		events.Reset()
 		s.setLocations(tt.files)

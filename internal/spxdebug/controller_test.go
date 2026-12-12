@@ -90,14 +90,16 @@ func TestDebugBridgeUpdatesBeforeResume(t *testing.T) {
 		t.Fatalf("initial breakpoints = %+v", start)
 	}
 	for _, msg := range []Message{
-		{Type: "locations", Locations: map[string][]int{"Calf.spx": {5}, "main.spx": {8}, "../outside.spx": {9}}},
+		{Type: Locations, Locations: map[string][]int{
+			"Calf.spx": {5, 7}, "./Calf.spx": {3, 5}, "main.spx": {8}, "../outside.spx": {9},
+		}},
 		{Type: Stopped, Stop: Stop{Reason: "step", Frames: []Frame{{Source: "Calf.spx", Line: 5}}}},
 	} {
 		if err := out.Encode(msg); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := <-events.location; len(got) != 2 || !slices.Equal(got[one], []int{5}) || !slices.Equal(got[two], []int{8}) {
+	if got := <-events.location; len(got) != 2 || !slices.Equal(got[one], []int{3, 5, 7}) || !slices.Equal(got[two], []int{8}) {
 		t.Fatalf("resolved location table = %v", got)
 	}
 	if stop := <-events.stop; len(stop.Frames) != 1 || stop.Frames[0].Source != one || stop.Reason != "step" || stop.Frames[0].Line != 5 {
@@ -317,6 +319,8 @@ func TestInvalidBridgeEvents(t *testing.T) {
 	for _, test := range []struct{ wire, want string }{
 		{`{"type":"stopped","source":"main.spx"}`, "stop has no frames"},
 		{`{"type":"stopped","source":"../outside.spx","line":2}`, "invalid script source"},
+		{`{"type":"stopped","frames":[{"source":"main.spx","line":0}]}`, "invalid script line"},
+		{`{"type":"stopped","frames":[{"source":"Calf.spx","line":5},{"source":"main.spx","line":-1}]}`, "invalid script line"},
 		{`{"type":"unknown"}`, "unexpected script debugger event"},
 	} {
 		events := debugTestEvents{stop: make(chan Stop, 1)}

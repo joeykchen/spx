@@ -61,7 +61,7 @@ type session struct {
 	nextBreakpoint int
 	breakpoints    map[string]fileBreakpoints // keyed by engine path
 	locations      executableLines            // nil until the current program is bound
-	nextHandle     int
+	lastHandle     int
 	stopped        *inspection
 }
 
@@ -337,10 +337,13 @@ func (e engineEvents) Stopped(stop spxdebug.Stop) {
 
 func (e engineEvents) Loaded(files map[string][]int) {
 	locations := make(executableLines, len(files))
-	for path, executable := range files {
-		lines := slices.Clone(executable)
+	for file, lines := range files {
+		path := filepath.Clean(file)
+		locations[path] = append(locations[path], lines...)
+	}
+	for path, lines := range locations {
 		slices.Sort(lines)
-		locations[filepath.Clean(path)] = lines
+		locations[path] = slices.Compact(lines)
 	}
 	e.send(locations)
 }
