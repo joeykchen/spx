@@ -123,6 +123,9 @@ func (p *Game) OnEnginePause(bool) {
 // dispatchShapeUpdates runs under the managed frame dispatcher. Each shape's
 // first slice precedes event registration; future-frame waits stay independent.
 func (p *Game) dispatchShapeUpdates() {
+	if currentGame() != p {
+		return
+	}
 	delta := clock.DeltaTime()
 	generation := p.lifecycle.generation()
 	var tasks []coroutine.Task
@@ -132,6 +135,11 @@ func (p *Game) dispatchShapeUpdates() {
 		case bubbleShape:
 			// Bubble visuals are committed at frame end.
 		case interface{ onUpdate(float64) }:
+			// Once a callback is scheduled it may change any later monitor
+			// before its turn, so only skip idle monitors ahead of it.
+			if m, ok := updater.(*Monitor); ok && len(tasks) == 0 && m.advanceIfIdle(delta) {
+				continue
+			}
 			tasks = append(tasks, coroutine.Task{
 				Owner: p,
 				Run: func(coroutine.Thread) {
