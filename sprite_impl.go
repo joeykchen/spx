@@ -165,8 +165,9 @@ func (p *SpriteImpl) markVisualDirty() {
 func (p *SpriteImpl) setLayer(layer int) {
 	previous := p.runtimeState.layer
 	p.visualObject.setLayer(layer)
-	if previous != layer && p.g != nil {
-		// Layer changes bypass transform versions but affect scene color compositing.
+	if previous != layer && p.g != nil && p.Visible() {
+		// Hidden layers wait for Show or the sprite's own query.
+		// Visible layers affect scene color without changing transform versions.
 		p.g.scene.proxies.noteProxyDirty(p)
 	}
 }

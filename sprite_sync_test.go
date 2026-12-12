@@ -1057,7 +1057,7 @@ func TestProxyCommitKeepsDeletionsQueuedDuringSubmission(t *testing.T) {
 	}
 	game.flushSpriteProxyChanges(game.scene.items)
 	if first.runtimeState.proxy != nil || later.runtimeState.proxy == nil ||
-		len(game.scene.proxies.destroyItems) != 1 || game.scene.proxies.destroyItems[0] != later {
+		len(game.scene.proxies.destroyItems) != 1 || game.scene.proxies.destroyItems[0].sprite != later {
 		t.Fatal("commit consumed a deletion that was not in the submitted batch")
 	}
 	game.flushSpriteProxyChanges(game.scene.items)
@@ -1426,7 +1426,160 @@ func TestProxyPreparedResourcesRetryAfterFailure(t *testing.T) {
 	}
 }
 
+func TestColorQueryHidesPendingDeletionOnce(t *testing.T) {
+	receiver, target, mgr := setupPreparedResourceSync(t)
+	game := receiver.g
+	target.markProxyDirty()
+	game.flushSpriteProxyChanges(game.scene.items)
+	if !mgr.visible[2] {
+		t.Fatal("fixture did not publish target")
+	}
+
+	setupRuntimeScheduler(t)
+	target.Destroy()
+	pending := target.runtimeState.proxy
+	mgr.onColorCollision = func() {
+		if mgr.visible[2] {
+			t.Error("color query saw a destroyed sprite")
+		}
+	}
+	// A failed visibility write must be retried even after transform cleanup.
+	mgr.panicVisibleFalse = "hide failed"
+	requireSyncPanic(t, func() { receiver.TouchingColor__0(Color{}) }, "hide failed")
+	receiver.TouchingColor__0(Color{})
+	mgr.failAt = "batch"
+	requireSyncPanic(t, func() { game.flushSpriteProxyChanges(game.scene.items) }, "batch failed")
+	receiver.TouchingColor__1(Color{}, Color{})
+	if got := mgr.setVisibleCalls[2]; got != 2 {
+		t.Fatalf("visibility writes = %d, want one failed and one successful", got)
+	}
+	if target.runtimeState.proxy != pending || len(game.scene.proxies.destroyItems) != 1 {
+		t.Fatal("query or failed batch consumed the pending deletion")
+	}
+	mgr.failAt = ""
+	game.flushSpriteProxyChanges(game.scene.items)
+	if target.runtimeState.proxy != nil || len(game.scene.proxies.destroyItems) != 0 {
+		t.Fatal("successful batch did not commit the pending deletion")
+	}
+}
+
+func TestColorQueryReentrantHide(t *testing.T) {
+	receiver, target, mgr := setupPreparedResourceSync(t)
+	game := receiver.g
+	target.markProxyDirty()
+	game.flushSpriteProxyChanges(game.scene.items)
+	target.destroy()
+	mgr.onHide = func() { receiver.TouchingColor__1(Color{}, Color{}) }
+	receiver.TouchingColor__0(Color{})
+	if mgr.setVisibleCalls[2] != 1 || game.scene.proxies.hiddenDeletes != 1 {
+		t.Fatalf("nested query hid target %d times, hidden prefix = %d", mgr.setVisibleCalls[2], game.scene.proxies.hiddenDeletes)
+	}
+}
+
+func TestColorQueryHidesDeletionQueuedByTextureCallback(t *testing.T) {
+	receiver, target, mgr := setupPreparedResourceSync(t)
+	game := receiver.g
+	target.markProxyDirty()
+	game.flushSpriteProxyChanges(game.scene.items)
+	receiver.runtimeState.proxy.OnFramesSetChangedEvent.Subscribe(target.destroy)
+	receiver.SetCostume__0("costume1")
+	mgr.onColorCollision = func() {
+		if mgr.visible[2] || mgr.setVisibleCalls[2] != 1 {
+			t.Error("color query missed deletion queued during resource preparation")
+		}
+	}
+	receiver.TouchingColor__1(Color{}, Color{})
+}
+
+func TestColorQueryIgnoresReplacedDeletionProxy(t *testing.T) {
+	receiver, target, mgr := setupPreparedResourceSync(t)
+	game := receiver.g
+	game.flushSpriteProxyChanges(game.scene.items)
+	game.scene.removeShape(target)
+	replacement := &engine.Sprite{}
+	replacement.Id = 3
+	target.runtimeState.proxy = replacement
+	receiver.TouchingColor__0(Color{})
+	game.flushSpriteProxyChanges(game.scene.items)
+	if mgr.setVisibleCalls[3] != 0 || target.runtimeState.proxy != replacement {
+		t.Fatal("old deletion hid or destroyed the replacement proxy")
+	}
+}
+
+func TestLayerOnlyFrameRetiresCleanProxies(t *testing.T) {
+	sprite, later, mgr := setupPreparedResourceSync(t)
+	game := sprite.g
+	game.scene.updateRenderLayers()
+	later.markProxyDirty()
+	game.flushSpriteProxyChanges(game.scene.items)
+	sprite.SetLayerTo(Front)
+	game.flushSpriteProxyChanges(game.scene.items)
+	if mgr.layers[1] != 2 || mgr.layers[2] != 1 {
+		t.Fatalf("layers after move = %v, want 2 and 1", mgr.layers)
+	}
+	if len(game.scene.proxies.dirtySprites) != 0 || game.syncBuffer.UpdateCount() != 0 {
+		t.Fatal("layer-only update retained pending sprites or submitted transforms")
+	}
+}
+
+func TestHiddenLayerWaitsForOwnerQuery(t *testing.T) {
+	sprite, other, mgr := setupPreparedResourceSync(t)
+	game := sprite.g
+	game.scene.updateRenderLayers()
+	other.markProxyDirty()
+	game.flushSpriteProxyChanges(game.scene.items)
+	sprite.Hide()
+	game.flushSpriteProxyChanges(game.scene.items)
+	sprite.SetLayerTo(Front)
+	game.flushSpriteProxyChanges(game.scene.items)
+	other.TouchingColor__0(Color{})
+	if mgr.layers[1] != 1 || len(game.scene.proxies.dirtySprites) != 0 {
+		t.Fatal("hidden layer participated in scene color synchronization")
+	}
+	sprite.TouchingColor__0(Color{})
+	if mgr.layers[1] != 2 || sprite.runtimeState.isLayerDirty {
+		t.Fatal("owner query did not synchronize its deferred layer")
+	}
+}
+
+func TestColorQuerySeesLayersChangedByTextureCallback(t *testing.T) {
+	for _, frame := range []bool{true, false} {
+		t.Run(fmt.Sprintf("frame=%t", frame), func(t *testing.T) {
+			sprite, later, mgr := setupPreparedResourceSync(t)
+			game := sprite.g
+			game.scene.updateRenderLayers()
+			later.markProxyDirty()
+			game.flushSpriteProxyChanges(game.scene.items)
+			// A separate owner cannot cause a missed layer to be prepared by itself.
+			receiver := newTouchingTestSprite("receiver", 0, 0, 3)
+			receiver.g = game
+			receiver.runtimeState.isCostumeDirty = false
+			game.scene.add(receiver)
+			sprite.SetXpos(50)
+			later.runtimeState.isCostumeDirty = true
+			later.markProxyDirty()
+			later.runtimeState.proxy.OnFramesSetChangedEvent.Subscribe(func() {
+				sprite.SetLayer__1(Forward, 1)
+			})
+			if frame {
+				game.flushSpriteProxyChanges(game.scene.getTempShapes())
+			}
+			mgr.onColorCollision = func() {
+				if mgr.layers[1] != 2 || mgr.layers[2] != 1 {
+					t.Errorf("layers at color query = %v, want 2 and 1", mgr.layers)
+				}
+			}
+			receiver.TouchingColor__0(Color{})
+			if len(game.scene.proxies.dirtySprites) != 0 {
+				t.Fatal("completed layer changes remained queued")
+			}
+		})
+	}
+}
+
 type preparedResourceSpriteMgr struct {
+	onHide func()
+	layers map[pkgengine.Object]int64
 	*touchingSyncSpriteMgr
 	renderScales map[pkgengine.Object]mathf.Vec2
 	visuals      map[pkgengine.Object]proxyVisual
@@ -1451,10 +1604,19 @@ func (m *preparedResourceSpriteMgr) SetRenderScale(id pkgengine.Object, scale ma
 	m.renderScales[id] = scale
 }
 
-func (m *preparedResourceSpriteMgr) SetZIndex(pkgengine.Object, int64) {
+func (m *preparedResourceSpriteMgr) SetVisible(id pkgengine.Object, visible bool) {
+	m.touchingSyncSpriteMgr.SetVisible(id, visible)
+	if call := m.onHide; call != nil && !visible {
+		m.onHide = nil
+		call()
+	}
+}
+
+func (m *preparedResourceSpriteMgr) SetZIndex(id pkgengine.Object, layer int64) {
 	if m.failAt == "layer" {
 		panic("resource layer failed")
 	}
+	m.layers[id] = layer
 }
 
 func (m *preparedResourceSpriteMgr) SetMaterialParamsVec(id pkgengine.Object, name string, x, y, z, w float64) {
@@ -1490,6 +1652,7 @@ func setupPreparedResourceSync(t *testing.T) (*SpriteImpl, *SpriteImpl, *prepare
 	t.Helper()
 	sprite, _ := setupPositionSyncSprite(t)
 	mgr := &preparedResourceSpriteMgr{
+		layers:                make(map[pkgengine.Object]int64),
 		touchingSyncSpriteMgr: newTouchingSyncSpriteMgr(),
 		renderScales:          make(map[pkgengine.Object]mathf.Vec2),
 		visuals:               make(map[pkgengine.Object]proxyVisual),
@@ -1564,7 +1727,7 @@ func TestSceneObjectsInitClearsReferences(t *testing.T) {
 		layersDirty: true,
 		items:       []Shape{marker},
 		tempItems:   []Shape{marker},
-		proxies:     proxyQueue{destroyItems: []*SpriteImpl{{}}},
+		proxies:     proxyQueue{destroyItems: []proxyDeletion{{sprite: &SpriteImpl{}}}, hiddenDeletes: 1},
 	}
 	itemCap, tempCap, destroyCap := cap(s.items), cap(s.tempItems), cap(s.proxies.destroyItems)
 	s.init()
@@ -1578,7 +1741,7 @@ func TestSceneObjectsInitClearsReferences(t *testing.T) {
 			t.Fatalf("%s retained a shape reference", name)
 		}
 	}
-	if len(s.proxies.destroyItems) != 0 || s.proxies.destroyItems[:1][0] != nil {
+	if len(s.proxies.destroyItems) != 0 || s.proxies.destroyItems[:1][0] != (proxyDeletion{}) || s.proxies.hiddenDeletes != 0 {
 		t.Fatal("destroyItems retained a sprite reference")
 	}
 	if cap(s.items) != itemCap || cap(s.tempItems) != tempCap || cap(s.proxies.destroyItems) != destroyCap {
@@ -1600,7 +1763,7 @@ func TestSceneObjectsOnlyQueuesSpritesWithProxies(t *testing.T) {
 	s.add(sprite)
 	s.removeShape(sprite)
 	s.removeShape(sprite)
-	if len(s.items) != 0 || len(s.proxies.destroyItems) != 1 || s.proxies.destroyItems[0] != sprite {
+	if len(s.items) != 0 || len(s.proxies.destroyItems) != 1 || s.proxies.destroyItems[0].sprite != sprite {
 		t.Fatal("removing a sprite did not queue exactly one deletion")
 	}
 }
@@ -1635,7 +1798,7 @@ func TestSceneObjectsCommitsClearedProxyDeletion(t *testing.T) {
 		t.Fatal("collection consumed a queued deletion or submitted a cleared proxy")
 	}
 	s.proxies.commitProxyChanges(batch)
-	if len(s.proxies.destroyItems) != 0 || s.proxies.destroyItems[:1][0] != nil {
+	if len(s.proxies.destroyItems) != 0 || s.proxies.destroyItems[:1][0] != (proxyDeletion{}) || s.proxies.hiddenDeletes != 0 {
 		t.Fatal("commit retained a deletion with a cleared proxy")
 	}
 }

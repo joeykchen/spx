@@ -79,11 +79,19 @@ type preparedProxyVisual struct {
 	preparing    bool
 }
 
+// A deletion belongs to the proxy that was attached when the sprite left
+// the scene. Never hide or delete a replacement proxy.
+type proxyDeletion struct {
+	sprite *SpriteImpl
+	proxy  *engine.Sprite
+}
+
 // proxyQueue retains dirty sprites and deletions until their batch commits.
 type proxyQueue struct {
 	dirtySprites      []*SpriteImpl
 	dirtySpriteIndex  map[*SpriteImpl]int
-	destroyItems      []*SpriteImpl
+	destroyItems      []proxyDeletion
+	hiddenDeletes     int // prefix already hidden for color queries
 	proxyChangeBuffer []proxyChange
 }
 
@@ -109,7 +117,11 @@ func (p *SpriteImpl) applyCostumeUpdate() {
 	if p.preparedVisual.proxy == p.runtimeState.proxy && p.preparedVisual.preparing {
 		return
 	}
-	p.applyLayerUpdate()
+	if p.runtimeState.isLayerDirty {
+		p.applyLayerUpdate()
+		// A layer-only change does not produce a transform to commit.
+		p.retireCleanProxy()
+	}
 	// Hidden transforms can be acknowledged while their resources stay dirty.
 	// Preparing those resources must submit their matching geometry again.
 	if p.runtimeState.isCostumeDirty && p.preparedVisual.proxy == p.runtimeState.proxy &&
@@ -275,10 +287,11 @@ func (p *SpriteImpl) submitProxyForQueryOnMainThread() {
 		}
 		return
 	}
+	// A later sprite's texture callback may have changed this sprite's layer
+	// after its resources were prepared. Apply it before sampling the scene.
+	p.applyLayerUpdate()
 	if !p.needsProxyUpdate() {
-		if p.g != nil {
-			p.g.scene.proxies.removeDirtySprite(p)
-		}
+		p.retireCleanProxy()
 		return
 	}
 	// Read and submit in one engine job; queued queries may precede the frame pull.
@@ -380,7 +393,7 @@ func (p *SpriteImpl) captureProxyVisual() preparedProxyVisual {
 // Color queries sample every native scene sprite, so synchronize all queued
 // proxy changes before querying.
 func (s *proxyQueue) syncForQuery(owner *SpriteImpl) {
-	if len(s.dirtySprites) == 0 &&
+	if len(s.dirtySprites) == 0 && s.hiddenDeletes == len(s.destroyItems) &&
 		(owner == nil || !owner.needsQueryProxyUpdate()) {
 		return
 	}
@@ -414,7 +427,25 @@ func (s *proxyQueue) syncForQuery(owner *SpriteImpl) {
 		for _, sprite := range sprites {
 			sprite.submitProxyForQueryOnMainThread()
 		}
+		s.hidePendingDeletes()
 	})
+}
+
+// Color sampling sees the native scene until the deletion batch commits.
+// Include deletions queued by resource callbacks and retry failed hides.
+func (s *proxyQueue) hidePendingDeletes() {
+	// Advance before the engine call so a nested query skips the in-flight
+	// hide. On panic, keep only the successfully hidden prefix.
+	confirmed := s.hiddenDeletes
+	defer func() { s.hiddenDeletes = confirmed }()
+	for s.hiddenDeletes < len(s.destroyItems) {
+		item := s.destroyItems[s.hiddenDeletes]
+		s.hiddenDeletes++
+		if item.sprite.runtimeState.proxy == item.proxy {
+			item.proxy.SetVisible(false)
+		}
+		confirmed = s.hiddenDeletes
+	}
 }
 
 func (p *Game) flushSpriteProxyChanges(activeShapes []Shape) {
@@ -517,12 +548,13 @@ func (s *proxyQueue) reset() {
 	s.dirtySprites = base.Reset(s.dirtySprites, 0)
 	clear(s.dirtySpriteIndex)
 	s.destroyItems = base.Reset(s.destroyItems, 16)
+	s.hiddenDeletes = 0
 	s.proxyChangeBuffer = base.Reset(s.proxyChangeBuffer, 0)
 }
 
 func (s *proxyQueue) queueDestroy(sprite *SpriteImpl) {
-	if sprite.runtimeState.proxy != nil {
-		s.destroyItems = append(s.destroyItems, sprite)
+	if proxy := sprite.runtimeState.proxy; proxy != nil {
+		s.destroyItems = append(s.destroyItems, proxyDeletion{sprite, proxy})
 	}
 }
 
@@ -598,13 +630,12 @@ func (s *proxyQueue) collectProxyChanges(items []Shape, buffer *engine.SpriteSyn
 
 	// Keep deletion requests pending until this batch commits.
 	batch.destroyCount = len(s.destroyItems)
-	for _, sprite := range s.destroyItems {
-		proxy := sprite.runtimeState.proxy
-		if proxy == nil {
+	for _, item := range s.destroyItems {
+		if item.sprite.runtimeState.proxy != item.proxy {
 			continue
 		}
-		buffer.AddDelete(proxy.Id)
-		batch.changes = append(batch.changes, proxyChange{sprite: sprite, proxy: proxy, destroy: true})
+		buffer.AddDelete(item.proxy.Id)
+		batch.changes = append(batch.changes, proxyChange{sprite: item.sprite, proxy: item.proxy, destroy: true})
 	}
 }
 
@@ -614,6 +645,7 @@ func (s *proxyQueue) commitProxyChanges(batch proxyBatch) {
 	}
 	// Deletions queued during submission belong to the next batch.
 	s.destroyItems = slices.Delete(s.destroyItems, 0, batch.destroyCount)
+	s.hiddenDeletes = max(0, s.hiddenDeletes-batch.destroyCount)
 }
 
 // Base Object Visual Sync.
@@ -658,9 +690,19 @@ func commitProxyChange(update proxyChange) {
 	if pending.y == update.positionVersions.y {
 		pending.y = 0
 	}
-	if p.g != nil && !p.needsProxyUpdate() {
-		p.g.scene.proxies.removeDirtySprite(p)
+	p.retireCleanProxy()
+}
+
+// A committed transform can still have pending scene resources. Hidden
+// resources may wait for Show or for a query made by that sprite itself.
+func (p *SpriteImpl) retireCleanProxy() {
+	if p.g == nil || p.needsProxyUpdate() {
+		return
 	}
+	if p.Visible() && (p.runtimeState.isLayerDirty || p.runtimeState.isCostumeDirty) {
+		return
+	}
+	p.g.scene.proxies.removeDirtySprite(p)
 }
 
 func applyPhysicsPositions(sprites []*SpriteImpl, positions []float32) {
