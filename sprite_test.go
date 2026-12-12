@@ -67,6 +67,66 @@ func TestSpriteTouchStartOverloadsFilterNamedTargets(t *testing.T) {
 	}
 }
 
+func TestTouchStartMatchesRegisteredNamesBeforeScheduling(t *testing.T) {
+	game := setupCloneLimitGame(t)
+	source := newCloneLimitSprite(game, "source")
+	first := newCloneLimitSprite(game, "first")
+	second := newCloneLimitSprite(game, "second")
+	names := []SpriteName{"first"}
+	var got []Sprite
+	source.OnTouchStart__3(names, func(s Sprite) { got = append(got, s) })
+	names[0] = "second"
+
+	var started int64
+	scheduler.RunSync(game, func(coroutine.Thread) {
+		before := scheduler.LastThreadID()
+		source.doWhenTouchStart(&second.SpriteImpl)
+		source.doWhenTouchStart(&first.SpriteImpl)
+		started = scheduler.LastThreadID() - before
+	})
+	scheduler.Update()
+	if started != 1 {
+		t.Errorf("created %d touch handlers, want only the matching handler", started)
+	}
+	if len(got) != 1 || got[0] != first {
+		t.Errorf("touch did not retain the registered target: got %v", got)
+	}
+	if targets := source.physics().touchTargets; len(targets) != 1 || !targets["first"] {
+		t.Fatalf("physics targets = %v, want first", targets)
+	}
+}
+
+func BenchmarkTouchStartDispatch(b *testing.B) {
+	for _, tc := range []struct{ matches, total int }{{1, 1}, {0, 32}, {1, 32}, {32, 32}} {
+		b.Run(fmt.Sprintf("%d-of-%d", tc.matches, tc.total), func(b *testing.B) {
+			current := coroutine.New(nil)
+			installRuntimeScheduler(b, current, nil)
+			game := new(Game)
+			game.bindScriptEvents()
+			source := newTouchEventSprite(game, "source")
+			source.components.initComponents(&source.SpriteImpl, &coreproject.SpriteConfig{RotationStyle: "normal"})
+			target := newTouchEventSprite(game, "target")
+			calls := 0
+			for i := range tc.total {
+				name := "other"
+				if i < tc.matches {
+					name = "target"
+				}
+				source.OnTouchStart__0(name, func() { calls++ })
+			}
+			dispatch := func(coroutine.Thread) { source.doWhenTouchStart(&target.SpriteImpl) }
+			b.ReportAllocs()
+			for b.Loop() {
+				current.RunSync(game, dispatch)
+				current.Update()
+			}
+			if calls != b.N*tc.matches {
+				b.Fatalf("got %d calls, want %d", calls, b.N*tc.matches)
+			}
+		})
+	}
+}
+
 func TestStopIfCurrentCoroutineOutsideCoroutine(t *testing.T) {
 	if current := scheduler.Current(); current != nil {
 		t.Fatalf("unexpected active coroutine before test: %v", current)
