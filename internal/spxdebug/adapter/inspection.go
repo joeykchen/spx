@@ -16,12 +16,14 @@ const scriptThreadID = 1
 // All handles refer to immutable data from one stop. The session allocates
 // new IDs after a resume so late editor requests cannot read a different stop.
 type inspection struct {
-	frames []dap.StackFrame
-	locals map[int]frameVariables
-	groups map[int]variableGroup
+	frames    []dap.StackFrame
+	locals    []frameVariables
+	groups    map[int]variableGroup
+	newHandle func() int
 }
 
 type frameVariables struct {
+	pending     *spxdebug.Frame
 	root        int
 	expressions map[string]*dap.Variable // Points into immutable variable groups.
 }
@@ -53,7 +55,8 @@ func (s *session) evaluate(q *dap.EvaluateRequest) {
 	if frameID == 0 {
 		frameID = s.stopped.frames[0].Id
 	}
-	v := s.stopped.locals[frameID].expressions[strings.TrimSpace(q.Arguments.Expression)]
+	frame := s.stopped.scopeFor(frameID)
+	v := frame.expressions[strings.TrimSpace(q.Arguments.Expression)]
 	if v == nil {
 		s.reject(q, "No captured variable with this name or field/index path in the selected frame")
 		return
@@ -71,31 +74,54 @@ func (s *session) newHandle() int {
 
 func (s *session) inspect(frames []spxdebug.Frame) *inspection {
 	stop := &inspection{
-		frames: make([]dap.StackFrame, len(frames)),
-		locals: make(map[int]frameVariables),
-		groups: make(map[int]variableGroup),
+		frames:    make([]dap.StackFrame, len(frames)),
+		locals:    make([]frameVariables, len(frames)),
+		newHandle: s.newHandle,
 	}
+	var src *dap.Source
 	for i, frame := range frames {
 		name := frame.Function
 		if name == "" {
 			name = filepath.Base(frame.Source)
 		}
-		frameID := s.newHandle()
+		// Recursive frames can share a source, but different lines may
+		// select different editor aliases for the same script.
+		if i == 0 || frame.Source != frames[i-1].Source || frame.Line != frames[i-1].Line {
+			src = s.frameSource(frame.Source, frame.Line)
+		}
 		stop.frames[i] = dap.StackFrame{
-			Id: frameID, Name: name, Source: s.frameSource(frame.Source, frame.Line),
+			Id: s.newHandle(), Name: name, Source: src,
 			Line: frame.Line - s.lineOffset, Column: s.firstColumn,
 		}
-		vars := scopeVariables(frame)
-		if len(vars) == 0 {
-			continue
-		}
-		expressions := make(map[string]*dap.Variable)
-		stop.locals[frameID] = frameVariables{
-			root:        stop.addGroup(s, nil, vars, expressions),
-			expressions: expressions,
+		if len(frame.Variables) != 0 || frame.Receiver != nil {
+			stop.locals[i].pending = &frames[i]
 		}
 	}
 	return stop
+}
+
+// Scopes and evaluate can arrive in either order. Index a frame only on
+// its first request, then reuse its handles for the rest of this stop.
+func (stop *inspection) scopeFor(frameID int) frameVariables {
+	// Frame handles are allocated consecutively before any variable handles.
+	if stop == nil || len(stop.frames) == 0 {
+		return frameVariables{}
+	}
+	i := frameID - stop.frames[0].Id
+	if i < 0 || i >= len(stop.frames) {
+		return frameVariables{}
+	}
+	frame := &stop.locals[i]
+	if frame.pending != nil {
+		if stop.groups == nil {
+			stop.groups = make(map[int]variableGroup)
+		}
+		vars := scopeVariables(*frame.pending)
+		frame.expressions = make(map[string]*dap.Variable, len(vars))
+		frame.root = stop.addGroup(nil, vars, frame.expressions)
+		frame.pending = nil
+	}
+	return *frame
 }
 
 // XGo resolves an unqualified name to the innermost local before looking on
@@ -124,7 +150,7 @@ func scopeVariables(frame spxdebug.Frame) []spxdebug.Variable {
 }
 
 // A nil parent denotes the frame's root scope.
-func (stop *inspection) addGroup(s *session, parent *dap.Variable, values []spxdebug.Variable, expressions map[string]*dap.Variable) int {
+func (stop *inspection) addGroup(parent *dap.Variable, values []spxdebug.Variable, expressions map[string]*dap.Variable) int {
 	if len(values) == 0 {
 		return 0
 	}
@@ -140,12 +166,12 @@ func (stop *inspection) addGroup(s *session, parent *dap.Variable, values []spxd
 		} else {
 			v.NamedVariables = len(value.Children)
 		}
-		v.VariablesReference = stop.addGroup(s, v, value.Children, expressions)
+		v.VariablesReference = stop.addGroup(v, value.Children, expressions)
 		if v.EvaluateName != "" {
 			expressions[v.EvaluateName] = v
 		}
 	}
-	ref := s.newHandle()
+	ref := stop.newHandle()
 	stop.groups[ref] = variableGroup{indexed: parent != nil && parent.IndexedVariables > 0, vars: vars}
 	return ref
 }
@@ -194,13 +220,11 @@ func (stop *inspection) variables(args dap.VariablesArguments) dap.VariablesResp
 
 func (stop *inspection) scopes(frameID int) dap.ScopesResponseBody {
 	body := dap.ScopesResponseBody{Scopes: []dap.Scope{}}
-	if stop != nil {
-		if frame, ok := stop.locals[frameID]; ok {
-			body.Scopes = append(body.Scopes, dap.Scope{
-				Name: "Script variables", PresentationHint: "locals",
-				VariablesReference: frame.root, NamedVariables: len(stop.groups[frame.root].vars),
-			})
-		}
+	if frame := stop.scopeFor(frameID); frame.root != 0 {
+		body.Scopes = append(body.Scopes, dap.Scope{
+			Name: "Script variables", PresentationHint: "locals",
+			VariablesReference: frame.root, NamedVariables: len(stop.groups[frame.root].vars),
+		})
 	}
 	return body
 }

@@ -678,6 +678,9 @@ func TestInspectSuspendedCalls(t *testing.T) {
 		t.Fatalf("paged stack: %+v", stack)
 	}
 	top, caller := s.stopped.frames[0].Id, stack.StackFrames[0].Id
+	if len(s.stopped.groups) != 0 {
+		t.Fatal("reading the stack built variable groups")
+	}
 	evaluate := func(id int, expression string, wantOK bool) dap.EvaluateResponseBody {
 		t.Helper()
 		msg := requestResponse(t, &s, &dap.EvaluateRequest{Request: dap.Request{Command: "evaluate"}, Arguments: dap.EvaluateArguments{FrameId: id, Expression: expression}})
@@ -692,6 +695,12 @@ func TestInspectSuspendedCalls(t *testing.T) {
 	ref := evaluate(top, "this.scores", true).VariablesReference
 	scopes := requestResponse(t, &s, &dap.ScopesRequest{Request: dap.Request{Command: "scopes"}, Arguments: dap.ScopesArguments{FrameId: top}})
 	root := scopes.(*dap.ScopesResponse).Body.Scopes[0]
+	if s.stopped.locals[1].root != 0 || evaluate(top, "this.scores", true).VariablesReference != ref {
+		t.Fatal("scopes should reuse the selected frame without inspecting its caller")
+	}
+	if len(s.stopped.scopes(ref).Scopes) != 0 {
+		t.Fatal("accepted a variable reference as a frame ID")
+	}
 	children := s.stopped.variables(dap.VariablesArguments{VariablesReference: root.VariablesReference}).Variables
 	if root.Name != "Script variables" || root.PresentationHint != "locals" || root.NamedVariables != len(children) || len(children) != 4 {
 		t.Fatalf("expected this, local id, gid and scores in scope: %+v", root)
@@ -740,7 +749,7 @@ func TestStructuredMapKeyHasNoEvaluateName(t *testing.T) {
 		{Name: `["ok"]`, Value: "7"},
 	}
 	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{Name: "table", Children: entries}}}})
-	frame := stop.locals[stop.frames[0].Id]
+	frame := stop.scopeFor(stop.frames[0].Id)
 	table := frame.expressions["table"]
 	entry := stop.groups[table.VariablesReference].vars[0]
 	pair := stop.groups[entry.VariablesReference].vars
