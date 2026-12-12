@@ -611,7 +611,7 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 	sink := engineEvents{ctx: t.Context(), queue: queue}
 	lines := []int{7}
 	vars := []spxdebug.Variable{{Name: "count", Value: "1"}}
-	files := map[string][]int{"Game.spx": lines}
+	files := map[string][]int{"Game.spx": lines, "./Game.spx": {9, 3, 9}}
 	sink.Loaded(files)
 	delete(files, "Game.spx")
 	receiver := &spxdebug.Variable{Name: "this", Children: vars}
@@ -620,7 +620,7 @@ func TestQueuedEventsOwnTheirSnapshots(t *testing.T) {
 	frames[0].Line = 9
 	receiver.Name = "changed"
 	lines[0], vars[0].Value = 8, "2" // backend reuses buffers before the editor reads
-	if got := (<-queue).(executableLines)["Game.spx"]; !slices.Equal(got, []int{7}) {
+	if got := (<-queue).(executableLines)["Game.spx"]; !slices.Equal(got, []int{3, 7, 9}) {
 		t.Fatalf("queued executable lines = %v", got)
 	}
 	if got := (<-queue).(spxdebug.Stop); got.Frames[0].Variables[0].Value != "1" || got.Frames[0].Receiver.Name != "this" || got.Frames[0].Receiver.Children[0].Value != "1" || got.Frames[0].Line != 7 || got.Reason != "breakpoint" {
@@ -678,6 +678,9 @@ func TestInspectSuspendedCalls(t *testing.T) {
 		t.Fatalf("paged stack: %+v", stack)
 	}
 	top, caller := s.stopped.frames[0].Id, stack.StackFrames[0].Id
+	if len(s.stopped.groups) != 0 {
+		t.Fatal("reading the stack built variable groups")
+	}
 	evaluate := func(id int, expression string, wantOK bool) dap.EvaluateResponseBody {
 		t.Helper()
 		msg := requestResponse(t, &s, &dap.EvaluateRequest{Request: dap.Request{Command: "evaluate"}, Arguments: dap.EvaluateArguments{FrameId: id, Expression: expression}})
@@ -692,6 +695,15 @@ func TestInspectSuspendedCalls(t *testing.T) {
 	ref := evaluate(top, "this.scores", true).VariablesReference
 	scopes := requestResponse(t, &s, &dap.ScopesRequest{Request: dap.Request{Command: "scopes"}, Arguments: dap.ScopesArguments{FrameId: top}})
 	root := scopes.(*dap.ScopesResponse).Body.Scopes[0]
+	if s.stopped.locals[1].root != 0 || evaluate(top, "this.scores", true).VariablesReference != ref {
+		t.Fatal("scopes should reuse the selected frame without inspecting its caller")
+	}
+	if len(s.stopped.scopes(ref).Scopes) != 0 {
+		t.Fatal("accepted a variable reference as a frame ID")
+	}
+	if got := s.stopped.variables(dap.VariablesArguments{VariablesReference: caller}); got.Variables == nil || len(got.Variables) != 0 {
+		t.Fatalf("expected an empty array for a frame ID used as a variable reference, got %#v", got)
+	}
 	children := s.stopped.variables(dap.VariablesArguments{VariablesReference: root.VariablesReference}).Variables
 	if root.Name != "Script variables" || root.PresentationHint != "locals" || root.NamedVariables != len(children) || len(children) != 4 {
 		t.Fatalf("expected this, local id, gid and scores in scope: %+v", root)
@@ -707,12 +719,20 @@ func TestInspectSuspendedCalls(t *testing.T) {
 	}
 	evaluate(caller, "this.scores", false)
 	evaluate(top, "len(this.scores)", false)
-	page := s.stopped.variables(dap.VariablesArguments{VariablesReference: ref, Start: 1, Count: 1, Filter: "indexed"})
-	if len(page.Variables) != 1 || page.Variables[0].EvaluateName != "this.scores[1]" {
-		t.Fatalf("paged indexed children: %+v", page)
+	for _, path := range []string{"scores", "this.scores"} {
+		parent := evaluate(top, path, true)
+		page := s.stopped.variables(dap.VariablesArguments{VariablesReference: parent.VariablesReference, Start: 1, Count: 1, Filter: "indexed"})
+		if parent.IndexedVariables != 2 || len(page.Variables) != 1 || page.Variables[0].EvaluateName != path+"[1]" {
+			t.Fatalf("indexed children of %s: %+v", path, page)
+		}
 	}
-	if got := s.stopped.variables(dap.VariablesArguments{VariablesReference: ref, Filter: "named"}); len(got.Variables) != 0 {
-		t.Fatalf("named filter returned indexed values: %+v", got)
+	for _, args := range []dap.VariablesArguments{
+		{VariablesReference: ref, Filter: "named"},
+		{VariablesReference: root.VariablesReference, Filter: "indexed"},
+	} {
+		if got := s.stopped.variables(args); len(got.Variables) != 0 {
+			t.Fatalf("wrong group for %s filter: %+v", args.Filter, got)
+		}
 	}
 	calls[0].Variables = append(values, spxdebug.Variable{Name: "this", Value: "12"})
 	s.stopped = s.inspect(calls)
@@ -732,17 +752,20 @@ func TestInspectSuspendedCalls(t *testing.T) {
 
 func TestStructuredMapKeyHasNoEvaluateName(t *testing.T) {
 	s := session{}
-	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{
-		Name: "table", Children: []spxdebug.Variable{{
-			Name: "entry 0", Children: []spxdebug.Variable{{Name: "key", Value: "complex key"}, {Name: "value", Value: "42"}},
-		}},
-	}}}})
-	frame := stop.locals[stop.frames[0].Id]
+	entries := []spxdebug.Variable{
+		{Name: "entry 0", Children: []spxdebug.Variable{{Name: "key", Value: "complex key"}, {Name: "value", Value: "42"}}},
+		{Name: `["ok"]`, Value: "7"},
+	}
+	stop := s.inspect([]spxdebug.Frame{{Variables: []spxdebug.Variable{{Name: "table", Children: entries}}}})
+	frame := stop.scopeFor(stop.frames[0].Id)
 	table := frame.expressions["table"]
-	entry := stop.groups[table.VariablesReference].vars[0]
-	pair := stop.groups[entry.VariablesReference].vars
-	if entry.EvaluateName != "" || len(frame.expressions) != 1 || len(pair) != 2 || pair[1].EvaluateName != "" || pair[1].Value != "42" {
+	entry := stop.variables(dap.VariablesArguments{VariablesReference: table.VariablesReference}).Variables[0]
+	pair := stop.variables(dap.VariablesArguments{VariablesReference: entry.VariablesReference}).Variables
+	if entry.EvaluateName != "" || len(frame.expressions) != 2 || len(pair) != 2 || pair[1].EvaluateName != "" || pair[1].Value != "42" {
 		t.Fatalf("map entry %+v, children %+v, captured paths %v", entry, pair, frame.expressions)
+	}
+	if sibling := frame.expressions[`table["ok"]`]; sibling == nil || sibling.Value != "7" {
+		t.Fatalf("missing literal map entry: %+v", sibling)
 	}
 }
 
