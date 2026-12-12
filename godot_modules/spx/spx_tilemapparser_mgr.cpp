@@ -175,6 +175,14 @@ void SpxTilemapparserMgr::on_reset(int reset_code) {
 // ============================================================================
 
 void SpxTilemapparserMgr::load_tilemap(GdString json_path) {
+	_load_tilemap(json_path, false);
+}
+
+GdBool SpxTilemapparserMgr::replace_tilemap(GdString json_path) {
+	return _load_tilemap(json_path, true);
+}
+
+bool SpxTilemapparserMgr::_load_tilemap(GdString json_path, bool replace_all) {
 	String path = SpxStr(json_path);
 	String engine_path = resMgr->_to_engine_path(path);
 
@@ -182,7 +190,7 @@ void SpxTilemapparserMgr::load_tilemap(GdString json_path) {
 	SpxTileMapData data;
 	if (!SpxTileMapData::parse_from_file(engine_path, data)) {
 		print_error("SpxTilemapparserMgr: Failed to parse tilemap JSON: " + engine_path);
-		return;
+		return false;
 	}
 
 	// Get tilemap name from JSON, or derive from path
@@ -199,9 +207,9 @@ void SpxTilemapparserMgr::load_tilemap(GdString json_path) {
 		}
 	}
 
-	if (tilemap_layers.has(tilemap_name)) {
+	if (!replace_all && tilemap_layers.has(tilemap_name)) {
 		print_line("SpxTilemapparserMgr: Tilemap already loaded: " + tilemap_name);
-		return;
+		return true;
 	}
 
 	// Get base path for relative texture paths
@@ -210,17 +218,27 @@ void SpxTilemapparserMgr::load_tilemap(GdString json_path) {
 	// Stage 2: Data Structure -> Godot Objects (handled by this manager)
 	Ref<TileSet> tileset = _create_tileset(data.tileset, base_path);
 
+	Node *spx_root = get_spx_root();
+	ERR_FAIL_NULL_V(spx_root, false);
 	Vector<ObjectID> layers;
-	for (int i = 0; i < data.layers.size(); i++) {
-		TileMapLayer *layer = _create_tilemap_layer(data.layers[i], tileset, data.node_offset);
-		Node *spx_root = get_spx_root();
-		if (spx_root != nullptr) {
-			spx_root->add_child(layer);
+	for (const SpxTileMapLayerData &layer_data : data.layers) {
+		TileMapLayer *layer = _create_tilemap_layer(layer_data, tileset, data.node_offset);
+		spx_root->add_child(layer);
+		if (layer->get_parent() != spx_root) {
+			memdelete(layer);
+			for (ObjectID id : layers) {
+				memdelete(ObjectDB::get_instance(id));
+			}
+			return false;
 		}
 		layers.push_back(layer->get_instance_id());
 	}
 
+	if (replace_all) {
+		destroy_all_tilemaps();
+	}
 	tilemap_layers[tilemap_name] = layers;
+	return true;
 }
 
 void SpxTilemapparserMgr::unload_tilemap(GdString name) {

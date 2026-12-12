@@ -255,6 +255,27 @@ func TestLoadGameValidatesProjectSettings(t *testing.T) {
 	}
 }
 
+func TestLoadGameRejectsNativeTilemapFailureBeforeStartingScripts(t *testing.T) {
+	files := gameTestFS{
+		"index.json":        `{"tilemapPath":"next"}`,
+		"next/tilemap.json": `{"layers":[]}`,
+	}
+	game := setupStageLoadTestGame(t, files)
+	setupLoadGameFlags(t)
+	pkgengine.ResMgr = &loadGameResMgr{}
+	previous := pkgengine.TilemapparserMgr
+	pkgengine.TilemapparserMgr = &gameTestTilemapparserMgr{reject: true}
+	t.Cleanup(func() { pkgengine.TilemapparserMgr = previous })
+	game.tilemapMgr.currentMap = "active"
+	resource := &loadGameFS{gameTestFS: files}
+	if err := game.loadGame(resource, game.lifecycle.generation()); err == nil || !strings.Contains(err.Error(), "next/tilemap.json") {
+		t.Fatalf("loadGame error = %v", err)
+	}
+	if game.TilemapName() != "active" || resource.closeCalls != 1 || scheduler.LastThreadID() != 0 {
+		t.Fatal("native tilemap failure changed the active map, leaked resources or started scripts")
+	}
+}
+
 func TestLoadGameFontFailureDoesNotStartScripts(t *testing.T) {
 	files := gameTestFS{"index.json": `{}`}
 	game := setupStageLoadTestGame(t, files)

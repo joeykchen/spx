@@ -75,10 +75,12 @@ func (p *Game) loadGame(resource any, generation uint64) (err error) {
 
 	title := p.applyRuntimeConfig(conf, proj)
 	setupGameSystems(p, proj)
+	if err := p.tilemapMgr.applyLoadedMap(plan.tilemap); err != nil {
+		return err
+	}
 	p.startLoad(opened.FS)
 	p.applySpriteFields(gamer, &plan)
 	p.tilemapMgr.g, p.tilemapMgr.fs = p, opened.FS
-	p.tilemapMgr.applyLoadedMap(plan.tilemap)
 	p.applyPreparedStage(gamer, proj, generation, &plan)
 	opened.FS = nil // The game now owns the directory.
 

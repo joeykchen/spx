@@ -54,6 +54,8 @@ private:
 	HashMap<String, Vector<ObjectID>> tilemap_layers;
 
 private:
+	bool _load_tilemap(GdString json_path, bool replace_all);
+
 	// Godot object creation methods (using parsed data structures)
 	Ref<TileSet> _create_tileset(const SpxTileSetData &data, const String &base_path);
 	void _create_atlas_source(Ref<TileSet> tileset, const SpxTileSetSourceData &data, const String &base_path);
@@ -68,6 +70,8 @@ public:
 public:
 	// Main API
 	SPX_BIND void load_tilemap(GdString json_path);
+	// Prepare a replacement before releasing the active layers, even for a same-name reload.
+	SPX_BIND GdBool replace_tilemap(GdString json_path);
 	SPX_BIND void unload_tilemap(GdString name);
 	SPX_BIND void destroy_all_tilemaps();
 
