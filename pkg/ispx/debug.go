@@ -16,55 +16,27 @@
 
 package ispx
 
-import (
-	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo/xgodebug"
-	"golang.org/x/tools/go/ssa"
-)
+import "github.com/goplus/ixgo/xgodebug"
 
-// ScriptDebugger observes each executed SSA debug reference. A debugger may
-// implement Bind([]byte, *ssa.Package) to inspect a successful build, or
-// LoadScript(*ixgo.Context, []byte) (*ssa.Package, func(), error) to instrument
-// the source and return a callback that binds its final, optimized SSA.
-// Enter and Leave track interpreted calls. A debugger that pauses execution
-// should implement Unbind() to release its callbacks on shutdown or rebuild.
+// ScriptDebugger observes script execution through [xgodebug.Install] and
+// [xgodebug.LoadScript]. A debugger that pauses execution should implement
+// Unbind() to release suspended callbacks on shutdown or rebuild.
 type ScriptDebugger = xgodebug.Observer
-
-type debuggerBinding struct {
-	unbind  func()
-	started bool // Run can leave script callbacks installed after it returns.
-}
 
 // WithScriptDebugger generates SSA debug references for this interpreter.
 func WithScriptDebugger(debugger ScriptDebugger) InitOption {
 	return func(options *initOptions) { options.debugger = debugger }
 }
 
-func loadScript(ctx *ixgo.Context, source []byte, debugger ScriptDebugger) (*ssa.Package, func(), error) {
-	if loader, ok := debugger.(interface {
-		LoadScript(*ixgo.Context, []byte) (*ssa.Package, func(), error)
-	}); ok {
-		return loader.LoadScript(ctx, source)
-	}
-	pkg, err := ctx.LoadFile("main.go", source)
-	return pkg, nil, err
-}
-
-func (b *debuggerBinding) publish(debugger ScriptDebugger, source []byte, pkg *ssa.Package, bind func()) {
-	if bind != nil {
-		bind()
-	} else if d, ok := debugger.(interface{ Bind([]byte, *ssa.Package) }); ok {
-		d.Bind(source, pkg)
-	}
-	if d, ok := debugger.(interface{ Unbind() }); ok {
-		*b = debuggerBinding{unbind: d.Unbind}
-	}
+type debuggerBinding struct {
+	observer ScriptDebugger
+	started  bool // Run can leave script callbacks installed after it returns.
 }
 
 func (b *debuggerBinding) release() {
-	if unbind := b.unbind; unbind != nil {
-		// A debugger that panics must not be called again for this binding.
-		*b = debuggerBinding{}
-		unbind()
+	d, ok := b.observer.(interface{ Unbind() })
+	*b = debuggerBinding{} // Clear first so a panic cannot trigger a second Unbind.
+	if ok {
+		d.Unbind()
 	}
 }
