@@ -531,11 +531,7 @@ func (a *animationComponent) stopAnimationAudio(id int64) {
 		return
 	}
 	scheduler.CleanupMainThread(func() {
-		if !a.sprite.g.soundMgr.IsPlaying(id) {
-			a.sprite.g.soundMgr.PruneStoppedIDs([]int64{id})
-			return
-		}
-		a.sprite.g.soundMgr.StopID(id)
+		a.sprite.g.soundMgr.stopIfPlaying(id)
 	})
 }
 
