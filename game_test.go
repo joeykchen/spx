@@ -1865,7 +1865,7 @@ func TestLoadStageWithNativeTilemapSkipsBackdrops(t *testing.T) {
 		{"empty decorators", `{"decorators":[]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			files := gameTestFS{"tilemaps/map/tilemap.json": `{}`}
+			files := gameTestFS{"tilemaps/map/tilemap.json": `{"layers":[]}`}
 			if test.decorators != "" {
 				files["tilemaps/map/decorator.json"] = test.decorators
 			}
@@ -1912,14 +1912,15 @@ func TestLoadTilemapPreservesActiveMapOnReadFailure(t *testing.T) {
 	var game Game
 	game.tilemapMgr.g = &game
 	game.tilemapMgr.fs = gameTestFS{
-		"active/tilemap.json":   "{}",
+		"active/tilemap.json":   `{"layers":[]}`,
 		"active/decorator.json": "{}",
 		"broken.json":           "{",
 		"broken/tilemap.json":   "{",
+		"empty/tilemap.json":    "{}",
 		"replacement.json":      "{}",
 	}
 	game.LoadTilemap("active")
-	for _, path := range []string{"missing.json", "broken.json", "missing", "broken"} {
+	for _, path := range []string{"missing.json", "broken.json", "missing", "broken", "empty"} {
 		t.Run(path, func(t *testing.T) {
 			defer func() {
 				if got := recover(); got == nil || !strings.Contains(fmt.Sprint(got), "Failed to load tilemap JSON file "+path) {

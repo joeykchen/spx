@@ -525,7 +525,7 @@ func TestLoadGameAppliesPreparedMetadataToLiveFields(t *testing.T) {
 		"sprites/Dynamic/index.json":           testSpriteConfig,
 		"sprites/Value/index.json":             testSpriteConfig,
 		"sprites/Lazy/index.json":              testSpriteConfig,
-		"tilemaps/map/tilemap.json":            `{}`,
+		"tilemaps/map/tilemap.json":            `{"layers":[]}`,
 		"tilemaps/map/decorator.json":          `{"decorators":[]}`,
 	}
 	game := &projectTestGame{}

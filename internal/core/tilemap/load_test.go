@@ -33,7 +33,7 @@ type testDir struct {
 func TestLoadNewFormat(t *testing.T) {
 	dir := testDir{
 		files: map[string]string{
-			"tilemaps.json/map1/tilemap.json":   `{}`,
+			"tilemaps.json/map1/tilemap.json":   `{"layers":[]}`,
 			"tilemaps.json/map1/decorator.json": `{"version":1,"decorators":[{"name":"tree","path":"tree.png"}]}`,
 		},
 	}
@@ -69,7 +69,11 @@ func TestLoadNewFormatRequiresValidTilemapJSON(t *testing.T) {
 	}{
 		{name: "missing", files: map[string]string{}},
 		{name: "malformed", files: map[string]string{"tilemaps/map1/tilemap.json": `{`}},
-		{name: "trailing content", files: map[string]string{"tilemaps/map1/tilemap.json": `{} trailing`}},
+		{name: "empty object", files: map[string]string{"tilemaps/map1/tilemap.json": `{ }`}},
+		{name: "array", files: map[string]string{"tilemaps/map1/tilemap.json": `[{}]`}},
+		{name: "null", files: map[string]string{"tilemaps/map1/tilemap.json": `null`}},
+		{name: "scalar", files: map[string]string{"tilemaps/map1/tilemap.json": `42`}},
+		{name: "trailing content", files: map[string]string{"tilemaps/map1/tilemap.json": `{"layers":[]} trailing`}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -86,7 +90,7 @@ func TestLoadOptionalAndMalformedData(t *testing.T) {
 	}
 	for _, content := range []string{"", "{", "{} trailing"} {
 		t.Run(content, func(t *testing.T) {
-			files := map[string]string{"tilemaps/map1/tilemap.json": "{}"}
+			files := map[string]string{"tilemaps/map1/tilemap.json": `{"layers":[]}`}
 			if content != "" {
 				files["tilemaps/map1.json"] = content
 				files["tilemaps/map1/decorator.json"] = content
