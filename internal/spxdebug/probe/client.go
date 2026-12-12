@@ -5,40 +5,50 @@ package probe
 
 import (
 	"encoding/json"
-	"go/token"
-	"go/types"
+	"errors"
+	"fmt"
+	"io"
 	"net"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo/xgodebug"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/spxdebug"
-	"golang.org/x/tools/go/ssa"
+	"github.com/goplus/spx/v4/internal/spxproject"
 )
 
-// Client implements ispx.ScriptDebugger. Only the active debug session
-// enables the interpreter hooks. A lost editor connection resumes the game.
+const transportTimeout = 5 * time.Second
+
+// Client implements ispx.ScriptDebugger and sends interpreter events to SPX.
+// Losing the editor connection resumes the game.
 type Client struct {
+	*xgodebug.Debugger
 	conn    net.Conn
 	enc     *json.Encoder
-	writeMu sync.Mutex
+	writeMu sync.Mutex // one complete JSON message at a time
 
-	mu          sync.Mutex
-	breakpoints map[location]bool
-	functions   map[*ssa.Function]*scriptFunction
-	pkg         *types.Package
-	stacks      map[uint64]*invocation
-	paused      *pause
-	step        *pause // origin of the pending step
-	closed      bool
+	mu     sync.Mutex // serialize write deadlines with Unbind and Close
+	closed bool
 }
 
-type pause struct {
-	goroutine uint64
-	frame     *invocation
-	resume    chan struct{}
-	command   string // set when the editor steps from this pause
+func newClient(conn net.Conn) *Client {
+	c := &Client{conn: conn, enc: json.NewEncoder(conn)}
+	c.Debugger = xgodebug.New(xgodebug.Config{
+		Project:          spxproject.New(),
+		SourceExtensions: []string{".gmx"}, // Legacy project files.
+		TrustSerialHost:  true,             // SPX serializes event handlers and clone initialization.
+		Pause:            engine.PauseScriptBudget,
+		OnLoad: func(locations map[string][]int) {
+			_ = c.send(spxdebug.Message{Type: spxdebug.Locations, Locations: locations}, nil)
+		},
+		OnStop: func(stop xgodebug.Stop, resumed <-chan struct{}) {
+			_ = c.send(spxdebug.Message{Type: spxdebug.Stopped, Stop: stop}, resumed)
+		},
+	})
+	return c
 }
 
 // Close releases a suspended interpreter and closes the connection.
@@ -49,180 +59,128 @@ func (c *Client) Close() {
 		return
 	}
 	c.closed = true
-	c.unbindLocked()
+	c.Debugger.Close()
 	_ = c.conn.Close()
 }
 
-// Unbind releases this program's callbacks. Keep the editor's breakpoints
-// and connection so the next build can publish locations and stop again.
+// Unbind keeps the connection and breakpoints for the next build.
 func (c *Client) Unbind() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A resume may arrive while the old stop is still writing to the socket.
+	// A resume can arrive while the old stop is still writing to the socket.
 	_ = c.conn.SetWriteDeadline(time.Now())
-	c.unbindLocked()
+	c.Debugger.Unbind()
 }
 
-// Enter and Leave track only invocations with mapped script source. A native
-// callback can reenter ixgo on the same goroutine, or start a separate one.
-func (c *Client) Enter(info *ixgo.FuncInfo) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if fn := c.functions[info.Function]; fn != nil {
-		id := ixgo.GoroutineID()
-		c.stacks[id] = &invocation{caller: c.stacks[id], fn: fn}
-	}
-}
-
-func (c *Client) Leave(info *ixgo.FuncInfo) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	fn := c.functions[info.Function]
-	if fn == nil {
-		return
-	}
-	id := ixgo.GoroutineID()
-	frame := c.stacks[id]
-	if frame == nil || frame.fn != fn {
-		return
-	}
-	if frame.caller != nil {
-		c.stacks[id] = frame.caller
-		return
-	}
-	delete(c.stacks, id)
-	if c.step != nil && c.step.goroutine == id {
-		c.step = nil
-	}
-}
-
-// DebugRefs observe values. Only statement entries can suspend execution.
-func (c *Client) Debug(info *ixgo.DebugInfo) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	frame := c.stacks[ixgo.GoroutineID()]
-	if frame == nil || frame.fn.name != info.FunctionName() {
-		return
-	}
-	object := info.Object()
-	site, ok := frame.fn.refs[debugRefKey{info.Expr, object, info.IsAddr}]
-	if !ok {
-		return
-	}
-	if site.call.IsValid() {
-		frame.scopePos = site.call
-	}
-	if site.ref == nil {
-		if obj, ok := object.(*types.Var); ok {
-			delete(frame.values, obj)
+// Connect returns nil when the game was launched without an editor.
+func Connect(env []string) (*Client, error) {
+	var addr, token string
+	for _, entry := range env {
+		k, v, _ := strings.Cut(entry, "=")
+		switch k {
+		case spxdebug.AddrEnv:
+			addr = v
+		case spxdebug.TokenEnv:
+			token = v
 		}
-		return
 	}
-	if obj, value, ok := info.AsVar(); ok {
-		frame.observe(obj, observation{site.ref, value})
+	if addr == "" && token == "" {
+		return nil, nil
 	}
+	address, err := netip.ParseAddrPort(addr)
+	if err != nil || !address.Addr().IsLoopback() || token == "" {
+		return nil, fmt.Errorf("script debugger needs a loopback address and a session token")
+	}
+	conn, err := net.DialTimeout("tcp", address.String(), transportTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return handshake(conn, token)
 }
 
-func (c *Client) unbindLocked() {
-	c.step = nil
-	c.resumeLocked(spxdebug.Continue)
-	c.stacks = nil
-	c.functions = nil
-	c.pkg = nil
+func handshake(conn net.Conn, token string) (*Client, error) {
+	c, err := exchangeHello(conn, token)
+	var op *net.OpError
+	if errors.Is(err, io.EOF) || errors.As(err, &op) && !op.Timeout() {
+		// The Go host can pause at handshake entry until the controller
+		// closes this unauthenticated socket. Retry once after it resumes.
+		peer := conn.RemoteAddr()
+		retry, dialErr := net.DialTimeout(peer.Network(), peer.String(), transportTimeout)
+		if dialErr != nil {
+			return nil, errors.Join(err, dialErr)
+		}
+		return exchangeHello(retry, token)
+	}
+	return c, err
 }
 
-func (c *Client) bind(pkg *ssa.Package, entries map[token.Pos]location) {
-	functions, locations := bindStatements(entries, pkg)
+func exchangeHello(conn net.Conn, token string) (*Client, error) {
+	c := newClient(conn)
+	if err := c.send(spxdebug.Message{Type: spxdebug.Hello, Token: token, SupportsStep: true}, nil); err != nil {
+		return nil, err
+	}
+	// Wait for the initial snapshot so a short script cannot run past its
+	// first breakpoint while the editor is configuring the target.
+	dec := json.NewDecoder(conn)
+	var initial spxdebug.Message
+	_ = conn.SetReadDeadline(time.Now().Add(transportTimeout))
+	if err := dec.Decode(&initial); err != nil {
+		c.Close()
+		return nil, fmt.Errorf("script debugger handshake: %w", err)
+	}
+	if initial.Type != spxdebug.Breakpoints {
+		c.Close()
+		return nil, fmt.Errorf("script debugger: expected initial breakpoints, received %q", initial.Type)
+	}
+	_ = conn.SetReadDeadline(time.Time{}) // The editor can pause a script indefinitely.
+	c.SetBreakpoints(initial.Breakpoints)
+	go c.readCommands(dec)
+	return c, nil
+}
+
+func (c *Client) send(msg spxdebug.Message, resumed <-chan struct{}) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+
+	// A queued stop may have been resumed or unbound while waiting to write.
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || alreadyResumed(resumed) {
 		c.mu.Unlock()
-		return
+		return nil
 	}
-	c.functions = functions
-	c.pkg = pkg.Pkg
-	c.stacks = make(map[uint64]*invocation)
-	c.step = nil
+	// Never hold mu across Encode. Unbind must be able to interrupt the write.
+	err := c.conn.SetWriteDeadline(time.Now().Add(transportTimeout))
 	c.mu.Unlock()
-	_ = c.send(spxdebug.Message{Type: spxdebug.Locations, Locations: locations}, nil)
+	if err == nil {
+		err = c.enc.Encode(msg)
+	}
+	if err != nil {
+		// A partial JSON event cannot be resumed on this stream.
+		c.Close()
+	}
+	return err
 }
 
-func (c *Client) resumeLocked(command string) {
-	if p := c.paused; p != nil {
-		if command != spxdebug.Continue && p.frame != nil {
-			p.command = command
-			c.step = p
-		}
-		c.paused = nil
-		close(p.resume)
-	}
-}
-
-func (c *Client) stopReasonLocked(loc location, id uint64, current *invocation) string {
-	if c.stacks[id] != current {
-		return ""
-	}
-	if c.breakpoints[loc] {
-		return "breakpoint"
-	}
-	if c.step != nil && c.step.goroutine == id && c.step.reached(current) {
-		return "step"
-	}
-	return ""
-}
-
-func (s *pause) reached(current *invocation) bool {
-	if s.command == spxdebug.StepIn {
-		return current.hasAncestorOrSelf(s.frame) || s.frame.hasAncestorOrSelf(current)
-	}
-	from, to := s.frame.sourceFrame(), current.sourceFrame()
-	if s.command == spxdebug.StepOver && from == to {
+func alreadyResumed(resumed <-chan struct{}) bool {
+	select {
+	case <-resumed:
 		return true
-	}
-	// An iterator can yield back into its caller before it returns. A step
-	// over or out must wait for the origin to leave the physical stack.
-	if current.hasAncestorOrSelf(from) {
+	default:
 		return false
 	}
-	for caller := from.sourceCaller(); caller != nil; caller = caller.sourceCaller() {
-		if caller.sourceFrame() == to {
-			return true
-		}
-	}
-	return false
 }
 
-func (c *Client) statement(site int) {
-	id := ixgo.GoroutineID()
-	c.mu.Lock()
-	frame := c.stacks[id]
-	loc, ok := frame.visit(token.Pos(site))
-	if !ok {
-		c.mu.Unlock()
-		return
+func (c *Client) readCommands(dec *json.Decoder) {
+	defer c.Close()
+	for {
+		var msg spxdebug.Message
+		if dec.Decode(&msg) != nil {
+			return
+		}
+		if msg.Type == spxdebug.Breakpoints {
+			c.SetBreakpoints(msg.Breakpoints)
+		} else {
+			c.Resume(msg.Type)
+		}
 	}
-	// Count all waits as one suspension. Recheck the hit after every wakeup
-	// because the editor can remove the breakpoint or disconnect meanwhile.
-	reason := c.stopReasonLocked(loc, id, frame)
-	if reason != "" {
-		defer engine.PauseScriptBudget()()
-	}
-	for reason != "" && c.paused != nil {
-		resume := c.paused.resume
-		c.mu.Unlock()
-		<-resume
-		c.mu.Lock()
-		reason = c.stopReasonLocked(loc, id, frame)
-	}
-	if reason == "" {
-		c.mu.Unlock()
-		return
-	}
-	p := &pause{goroutine: id, frame: frame, resume: make(chan struct{})}
-	c.paused = p
-	c.step = nil
-	pkg := c.pkg
-	c.mu.Unlock()
-
-	_ = c.send(stopped(pkg, frame, reason), p)
-	<-p.resume
 }
