@@ -1259,7 +1259,9 @@ func TestInterruptedCloneInitializationReleasesResources(t *testing.T) {
 			var deletions []*SpriteImpl
 			var received, returned bool
 			flush := func() {
-				deletions = append(deletions, game.scene.proxies.destroyItems...)
+				for _, item := range game.scene.proxies.destroyItems {
+					deletions = append(deletions, item.sprite)
+				}
 				flushCloneProxyUpdates(game)
 			}
 			source.onInit = func(s *cloneLimitSprite) {

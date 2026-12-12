@@ -393,10 +393,10 @@ func (p *scriptEventBindings) doWhenBackdropChanged(name BackdropName, wait bool
 func (p *scriptEventRegistry) dispatchGlobal(bucket coreevent.Bucket, event scriptEventDispatch) {
 	sinks := p.manager.Snapshot(bucket)
 	withEventRegistrationBarrier(p.game, func() {
-		// Registrations are immutable, but live target order changes with scripts.
-		ordered := sinksInTargetOrder(p.game, sinks)
-		matched := matchingEventSinks(ordered, event.matchData)
-		dispatchMatchedScriptEventBatch(matched, event)
+		// Timer, backdrop and message sinks only use static matches here.
+		// OnCond still runs in live target order in sampleConditions.
+		matched := matchingEventSinks(sinks, event.matchData)
+		dispatchMatchedScriptEventBatch(sinksInTargetOrder(p.game, matched), event)
 	})
 }
 
@@ -587,14 +587,26 @@ func eventBatchMode(wait bool) coroutine.BatchMode {
 }
 
 func matchingEventSinks(sinks []eventSink, matchData any) []eventSink {
+	// Keep the first match separate so a single receiver does not allocate
+	// space for the entire bucket. Evaluate each predicate exactly once.
+	first := -1
 	var matched []eventSink
-	for _, sink := range sinks {
-		if sink.Cond == nil || sink.Cond(matchData) {
-			if matched == nil {
-				matched = make([]eventSink, 0, len(sinks))
-			}
-			matched = append(matched, sink)
+	for i, sink := range sinks {
+		if sink.Cond != nil && !sink.Cond(matchData) {
+			continue
 		}
+		if first < 0 {
+			first = i
+			continue
+		}
+		if matched == nil {
+			matched = make([]eventSink, 1, len(sinks)-i+1)
+			matched[0] = sinks[first]
+		}
+		matched = append(matched, sink)
+	}
+	if first >= 0 && matched == nil {
+		return []eventSink{sinks[first]}
 	}
 	return matched
 }

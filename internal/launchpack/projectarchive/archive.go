@@ -72,8 +72,17 @@ func (s *snapshot) writeZIP(w io.Writer) (Digest, error) {
 	hasher := sha256.New()
 	limited := &archiveLimitWriter{writer: w, remaining: s.limits.maxArchiveBytes}
 	writer := zip.NewWriter(io.MultiWriter(limited, hasher))
+	// CreateHeader closes the previous entry before requesting the next
+	// compressor. Keep its buffers local to this archive.
+	var compressor *flate.Writer
 	writer.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
-		return flate.NewWriter(w, flate.BestCompression)
+		if compressor == nil {
+			var err error
+			compressor, err = flate.NewWriter(w, flate.BestCompression)
+			return compressor, err
+		}
+		compressor.Reset(w)
+		return compressor, nil
 	})
 
 	for _, entry := range s.entries {

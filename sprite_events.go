@@ -46,12 +46,12 @@ func (p *SpriteImpl) OnTouchStart__2(names []SpriteName, onTouchStart func()) {
 }
 
 func (p *SpriteImpl) OnTouchStart__3(names []SpriteName, onTouchStart func(Sprite)) {
+	// Physics and event matching must retain the same subscription.
+	names = slices.Clone(names)
 	p.physics().addTouchTargets(names...)
-	p.addTouchStartHandler(func(s Sprite) {
-		impl := spriteOf(s)
-		if impl != nil && slices.Contains(names, impl.name) {
-			onTouchStart(s)
-		}
+	p.addTouchStartHandler(onTouchStart, func(data any) bool {
+		target, ok := data.(*SpriteImpl)
+		return ok && target != nil && target.sprite != nil && slices.Contains(names, target.name)
 	})
 }
 
@@ -82,7 +82,7 @@ func (p *SpriteImpl) doWhenTouchStart(obj *SpriteImpl) {
 	}
 	p.dispatchTarget(coreevent.BucketTouchStart, p, scriptEventDispatch{
 		mode:      coroutine.BatchAsync,
-		matchData: p,
+		matchData: obj,
 		run: func(_ coroutine.Thread, ev *eventSink) {
 			if isDebugEventEnabled() {
 				spxlog.Debug("OnTouchStart: %s, %s", p.name, obj.name)
@@ -92,7 +92,7 @@ func (p *SpriteImpl) doWhenTouchStart(obj *SpriteImpl) {
 	})
 }
 
-func (p *SpriteImpl) addTouchStartHandler(onTouchStart func(Sprite)) {
+func (p *SpriteImpl) addTouchStartHandler(onTouchStart func(Sprite), cond ...func(any) bool) {
 	p.spriteState.hasOnTouchStart = true
-	p.register(coreevent.BucketTouchStart, onTouchStart)
+	p.register(coreevent.BucketTouchStart, onTouchStart, cond...)
 }
