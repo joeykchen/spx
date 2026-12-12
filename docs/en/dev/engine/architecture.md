@@ -43,6 +43,8 @@ flowchart TD
 
 Configuration parsing receives a resource directory once. The root package's `resources.go` places engine lookup **below** the packed configuration overlay, so later sprite, sound and tilemap reads use the same directory and precedence rules. Preparation resolves assets from that directory without consulting the previous game's global asset root. Font discovery and binary availability are optional directory capabilities: a Web interpreter can verify a font mounted in Godot without reading its binary through the interpreter filesystem. Neither core parsing nor offline packaging should need a running engine or a global backend registration hook.
 
+The game owns the project directory after a successful load. A failed load closes the new directory and preserves the previous one. Once scripts have drained, reset and destruction release the directory used for lazy sound and tilemap reads. The caller still owns the underlying filesystem borrowed by the interpreter.
+
 Input events belong to `internal/core/input`; `internal/engine` keeps aliases for its callers. This avoids conversion copies and lets input policy tests run without engine initialization. The public named key-code API remains compatible.
 
 The root package is intentionally the composition layer. Public overloads, reflection-based XGo objects and generated interpreter exports constrain package boundaries. Move reusable policy into core packages; keep an engine-bound, single-consumer implementation beside its owner. A file split alone does not create a useful architectural boundary.
@@ -62,6 +64,8 @@ CLI path resolution does not change process cwd. Commands receive their source o
 ### Project load plan
 
 After opening resources and parsing command-line flags, `game_load.go` coordinates a `projectPlan`. `game_prepare.go` prepares the plan and its stage entries; `game_apply.go` applies them. Preparation processes project constraints, sprite fields, tilemap, and stage entries in that order. Each stage entry immediately prepares its required prototype so a later syntax error cannot hide an earlier configuration read error. Application reuses the Go parsing results without rereading sprite and stage configurations.
+
+Preparation resolves system settings once and stores them in the plan. Omitted or empty `layerSortMode` and `"none"` preserve manual ordering. `"vertical"` enables automatic sorting. Any other value fails preparation before the engine applies project settings.
 
 Field preparation allocates pointers and interfaces only on a temporary game value. Stage plans retain direct field indices and property values, then bind the corresponding live fields during application without repeating name lookup. A failure during plan preparation publishes no sprite fields, prototypes or shapes, applies no fonts and allocates no engine objects. Empty groups do not read prototypes; failed monitor bindings are skipped, and BGM or optional decorator failures remain nonfatal.
 

@@ -57,6 +57,7 @@ func (p *Game) OnEngineStart() {
 }
 
 func (p *Game) OnEngineDestroy() {
+	defer p.releaseProjectResources()
 	p.lifecycle.reset()
 	p.discardPenCommands()
 	p.abortInputSession("game destroyed")

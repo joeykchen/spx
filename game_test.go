@@ -2043,7 +2043,7 @@ func TestLoadTilemapPreservesActiveMapOnReadFailure(t *testing.T) {
 
 	var game Game
 	game.tilemapMgr.g = &game
-	game.tilemapMgr.fs = gameTestFS{
+	game.fs = gameTestFS{
 		"active/tilemap.json":   "{}",
 		"active/decorator.json": "{}",
 		"broken.json":           "{",

@@ -155,6 +155,8 @@ func TestLoadGameLoadsStageBeforeStartingScripts(t *testing.T) {
 	})
 	setupLoadGameFlags(t)
 	base.lifecycle.loaded.Store(false)
+	previous := &loadGameFS{}
+	base.fs = previous
 	resource := &loadGameFS{gameTestFS: files}
 
 	if err := base.loadGame(resource, base.lifecycle.generation()); err != nil {
@@ -162,6 +164,9 @@ func TestLoadGameLoadsStageBeforeStartingScripts(t *testing.T) {
 	}
 	if resource.closeCalls != 0 || base.fs != resource {
 		t.Fatalf("resource ownership not transferred: close calls = %d, game fs = %T", resource.closeCalls, base.fs)
+	}
+	if previous.closeCalls != 1 {
+		t.Fatalf("replaced directory closed %d times, want 1", previous.closeCalls)
 	}
 	if game.DirectLoadSprite == nil || game.DirectLoadSprite.g != base {
 		t.Fatal("stage sprite was not bound to its game")
@@ -174,6 +179,59 @@ func TestLoadGameLoadsStageBeforeStartingScripts(t *testing.T) {
 	}
 	if got := scheduler.LastThreadID(); got != 1 {
 		t.Fatalf("game loops = %d, want 1", got)
+	}
+	scheduler.RunAfterStop(base.OnEngineDestroy)
+	base.OnEngineDestroy()
+	if base.fs != nil || base.tilemapMgr.g != nil || resource.closeCalls != 1 || previous.closeCalls != 1 {
+		t.Fatalf("destroy retained project resources or closed twice: fs=%T, closes=%d, previous=%d",
+			base.fs, resource.closeCalls, previous.closeCalls)
+	}
+}
+
+func TestGameResetClosesPackedResourcesOnce(t *testing.T) {
+	source := &loadGameFS{gameTestFS: gameTestFS{
+		"index_pack.json": `{"sounds":{"Pop":{"path":"pop.wav"}}}`,
+	}, closeErr: errors.New("directory close failed")}
+	opened, err := openGameResources(source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	game := setupStageLoadTestGame(t, nil).baseGame()
+	game.fs = opened.FS
+	game.tilemapMgr.currentMap = "active"
+	if sound, err := game.loadSound("Pop"); err != nil || sound.Path != "sounds/Pop/pop.wav" || source.closeCalls != 0 {
+		t.Fatalf("lazy read before reset: sound=%v error=%v closes=%d", sound, err, source.closeCalls)
+	}
+
+	scheduler.RunAfterStop(game.OnEngineReset)
+	if game.fs != nil || game.tilemapMgr != (tilemapManager{}) || source.closeCalls != 1 {
+		t.Fatalf("reset retained packed resources: fs=%T, tilemap=%q, closes=%d", game.fs, game.TilemapName(), source.closeCalls)
+	}
+	game.OnEngineDestroy()
+	if source.closeCalls != 1 {
+		t.Fatalf("destroy retried close after reset: %d calls", source.closeCalls)
+	}
+}
+
+func TestLoadGameIndexFailurePreservesCloseError(t *testing.T) {
+	for _, name := range []string{"index.json", "index_pack.json"} {
+		t.Run(name, func(t *testing.T) {
+			previous := &loadGameFS{}
+			game := &Game{fs: previous}
+			closeErr := errors.New("directory close failed")
+			source := &loadGameFS{gameTestFS: gameTestFS{name: "{"}, closeErr: closeErr}
+			err := game.loadGame(source, 0)
+			if !errors.Is(err, closeErr) || !strings.Contains(err.Error(), "unexpected") {
+				t.Fatalf("expected both index and close errors, got %v", err)
+			}
+			if source.closeCalls != 1 || game.fs != previous || previous.closeCalls != 0 {
+				t.Fatalf("failed load changed ownership: closes=%d, previous=%d", source.closeCalls, previous.closeCalls)
+			}
+			game.OnEngineDestroy()
+			if previous.closeCalls != 1 || source.closeCalls != 1 {
+				t.Fatalf("destroy closed wrong directory: closes=%d, previous=%d", source.closeCalls, previous.closeCalls)
+			}
+		})
 	}
 }
 
@@ -277,6 +335,7 @@ func TestLoadGameFontFailureDoesNotStartScripts(t *testing.T) {
 func TestLoadGameProjectValidationClosesResources(t *testing.T) {
 	for _, test := range []struct{ name, project, want string }{
 		{"physics settings", `{"physics":true}`, "autoSetCollisionLayer and physics"},
+		{"layer sort mode", `{"layerSortMode":"vertcial"}`, `unknown layerSortMode "vertcial"`},
 		{"null backdrop", `{"backdrops":[{"name":"valid"},null]}`, "backdrops[1] is null"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -401,7 +460,6 @@ func TestLoadGameStageFailureClosesResources(t *testing.T) {
 			game.lifecycle.loaded.Store(false)
 			previousFS := &loadGameFS{}
 			game.fs = previousFS
-			game.tilemapMgr.fs = previousFS
 			game.tilemapMgr.currentMap = "previous"
 			previousTilemap := game.tilemapMgr
 			closeErr := errors.New("close failed")
@@ -483,7 +541,6 @@ func TestLoadGameRejectsLateConfigurationBeforeEngineChanges(t *testing.T) {
 			pkgengine.ResMgr = fonts
 			mgr := pkgengine.SpriteMgr.(*gameTestSpriteMgr)
 			base.fs = &loadGameFS{gameTestFS: files}
-			base.tilemapMgr.fs = base.fs
 			beforeID, beforeFS, beforeTilemap := mgr.nextID, base.fs, base.tilemapMgr
 			setupLoadGameFlags(t)
 			resource := &loadGameFS{gameTestFS: files}

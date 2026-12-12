@@ -74,13 +74,13 @@ func (p *Game) loadGame(resource any, generation uint64) (err error) {
 	}
 
 	title := p.applyRuntimeConfig(conf, proj)
-	setupGameSystems(p, proj)
+	p.applySystemSettings(plan.settings)
 	p.startLoad(opened.FS)
 	p.applySpriteFields(gamer, &plan)
-	p.tilemapMgr.g, p.tilemapMgr.fs = p, opened.FS
 	p.tilemapMgr.applyLoadedMap(plan.tilemap)
 	p.applyPreparedStage(gamer, proj, generation, &plan)
 	opened.FS = nil // The game now owns the directory.
+	closeProjectDir(previousFS)
 
 	scheduler.Create("logicLoop", p.logicLoop)
 	engine.Managers().PlatformMgr.SetWindowTitle(title)
@@ -92,6 +92,7 @@ func (p *Game) startLoad(fs spxfs.Dir) {
 	p.sounds = make(map[string]sound)
 	p.inputMgr.init(p)
 	p.fs = fs
+	p.tilemapMgr.g = p
 }
 
 // applyRuntimeConfig applies startup settings and returns the window title.
@@ -121,8 +122,7 @@ func (p *Game) applyRuntimeConfig(conf *Config, proj *coreproject.ProjectConfig)
 // -----------------------------------------------------------------------------
 // Setup
 // -----------------------------------------------------------------------------
-func setupGameSystems(g *Game, proj *coreproject.ProjectConfig) {
-	settings := coreproject.ResolveSystemSettings(proj)
+func (g *Game) applySystemSettings(settings coreproject.SystemSettings) {
 	engine.SetLayerSortMode(settings.LayerSortMode)
 	g.applyPathFinderSettings(settings)
 	g.applyAudioSettings(settings)
