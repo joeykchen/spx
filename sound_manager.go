@@ -20,6 +20,7 @@ import (
 	"math"
 
 	"github.com/goplus/spbase/mathf"
+	"github.com/goplus/spx/v4/internal/core/clock"
 	"github.com/goplus/spx/v4/internal/engine"
 )
 
@@ -64,6 +65,12 @@ type soundPlaybackInfo struct {
 	key      soundPlaybackKey
 	soundObj engine.Object
 	loop     bool
+	wait     *playbackWait
+}
+
+// A wait belongs to a single playback even if its backend ID is reused.
+type playbackWait struct {
+	liveFrame int64
 }
 
 func (m *soundManager) Init(backend soundBackend) {
@@ -109,13 +116,8 @@ func (m *soundManager) Resume(path string) {
 
 func (m *soundManager) forEachPlaying(path string, action func(int64)) {
 	for key, id := range m.current {
-		if key.path != path {
-			continue
-		}
-		if m.backend.IsPlaying(id) {
+		if key.path == path && m.pollPlayback(id) {
 			action(id)
-		} else {
-			m.removeID(id)
 		}
 	}
 }
@@ -147,26 +149,38 @@ func (m *soundManager) RestartID(id int64) bool {
 	return true
 }
 
-func (m *soundManager) IsPlaying(id int64) bool {
-	if id == invalidPlaybackID {
+// pollPlayback checks the backend once and retires completed playback.
+func (m *soundManager) pollPlayback(id int64) bool {
+	if id == invalidPlaybackID || m.backend == nil {
 		return false
 	}
-	return m.backend.IsPlaying(id)
+	if m.backend.IsPlaying(id) {
+		return true
+	}
+	m.removeID(id)
+	return false
 }
 
-func (m *soundManager) PruneStoppedIDs(ids []int64) []int64 {
-	if len(ids) == 0 || m.backend == nil {
-		return ids
+func (m *soundManager) stopIfPlaying(id int64) {
+	if _, tracked := m.playbacks[id]; tracked && m.pollPlayback(id) {
+		m.StopID(id)
 	}
-	live := ids[:0]
-	for _, id := range ids {
-		if m.backend.IsPlaying(id) {
-			live = append(live, id)
-			continue
+}
+
+// Update normally samples first. If a waiting script resumes without Update,
+// it performs the same check. Explicit playback controls always query fresh.
+func (m *soundManager) samplePlayback(id int64, wait *playbackWait) bool {
+	if wait == nil {
+		return m.pollPlayback(id)
+	}
+	frame := clock.Frame()
+	if wait.liveFrame != frame {
+		if !m.pollPlayback(id) {
+			return false
 		}
-		m.removeID(id)
+		wait.liveFrame = frame
 	}
-	return live
+	return true
 }
 
 func (m *soundManager) Play(
@@ -190,14 +204,17 @@ func (m *soundManager) Play(
 	if curID == invalidPlaybackID {
 		return invalidPlaybackID
 	}
-	m.trackPlayback(curID, key, soundObj, isLoop)
+	info := soundPlaybackInfo{key: key, soundObj: soundObj, loop: isLoop}
+	if isWait && !isLoop {
+		info.wait = &playbackWait{liveFrame: -1}
+	}
+	m.trackPlayback(curID, info)
 	if isLoop {
 		m.backend.SetLoop(curID, true)
-	} else if isWait {
-		for m.backend.IsPlaying(curID) {
+	} else if info.wait != nil {
+		for m.playbacks[curID].wait == info.wait && m.samplePlayback(curID, info.wait) {
 			engine.WaitNextFrame()
 		}
-		m.removeID(curID)
 	}
 	return curID
 }
@@ -215,13 +232,8 @@ func (m *soundManager) StopAll() {
 }
 
 func (m *soundManager) Update() {
-	if m.backend == nil {
-		return
-	}
-	for id := range m.playbacks {
-		if !m.backend.IsPlaying(id) {
-			m.removeID(id)
-		}
+	for id, info := range m.playbacks {
+		m.samplePlayback(id, info.wait)
 	}
 }
 
@@ -269,14 +281,10 @@ func (m *soundManager) destroyReleasedSoundIfIdle(soundObj engine.Object) {
 	m.backend.DestroyAudio(soundObj)
 }
 
-func (m *soundManager) trackPlayback(id int64, key soundPlaybackKey, soundObj engine.Object, loop bool) {
-	m.current[key] = id
-	m.playbacks[id] = soundPlaybackInfo{
-		key:      key,
-		soundObj: soundObj,
-		loop:     loop,
-	}
-	m.obj2ids[soundObj] = append(m.obj2ids[soundObj], id)
+func (m *soundManager) trackPlayback(id int64, info soundPlaybackInfo) {
+	m.current[info.key] = id
+	m.playbacks[id] = info
+	m.obj2ids[info.soundObj] = append(m.obj2ids[info.soundObj], id)
 }
 
 func (m *soundManager) removeID(id int64) {
@@ -316,11 +324,10 @@ func (m *soundManager) preparePlaybacksForRelease(soundObj engine.Object) {
 			continue
 		}
 		if info.loop {
-			m.backend.Stop(id)
-		} else if m.backend.IsPlaying(id) {
-			continue
+			m.StopID(id)
+		} else {
+			m.pollPlayback(id)
 		}
-		m.removeID(id)
 	}
 }
 

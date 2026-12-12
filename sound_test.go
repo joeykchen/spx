@@ -460,6 +460,114 @@ func TestSpritePlayAndWaitResumesAfterPlaybackFinishes(t *testing.T) {
 	}
 }
 
+type playbackPollSpy struct {
+	soundManagerTestBackend
+	queries []int64
+}
+
+func (b *playbackPollSpy) IsPlaying(id int64) bool {
+	b.queries = append(b.queries, id)
+	return b.soundManagerTestBackend.IsPlaying(id)
+}
+
+func TestPlayAndWaitSharesFramePollsWithManager(t *testing.T) {
+	current := setupRuntimeScheduler(t)
+	backend := &playbackPollSpy{}
+	game := &Game{sounds: map[string]sound{"pop": &coreproject.SoundConfig{Path: "pop.wav"}}}
+	game.soundMgr.Init(backend)
+	finished := false
+	thread := current.Create(game, func(coroutine.Thread) {
+		game.PlayAndWait("pop")
+		finished = true
+	})
+	current.JoinFirstSlice(thread)
+	id := backend.nextID
+	if finished || !slices.Equal(backend.queries, []int64{id}) {
+		t.Fatalf("startup: finished=%v, queries=%v", finished, backend.queries)
+	}
+	tick := func(wantDone bool) {
+		t.Helper()
+		backend.queries = nil
+		clock.Update(0, 0)
+		game.soundMgr.Update()
+		current.Update()
+		if finished != wantDone || !slices.Equal(backend.queries, []int64{id}) {
+			t.Fatalf("finished=%v, queries=%v, want %v and one query for %d", finished, backend.queries, wantDone, id)
+		}
+	}
+	tick(false)
+	game.PausePlaying("pop")
+	tick(false)
+	game.ResumePlaying("pop")
+	game.soundMgr.ReleaseSound(game.audioState.SoundObj)
+	backend.playing[id] = false
+	tick(true)
+	if !slices.Equal(backend.destroys, []engine.Object{game.audioState.SoundObj}) {
+		t.Fatalf("released sound destruction = %v", backend.destroys)
+	}
+	assertSoundManagerNoTracking(t, &game.soundMgr)
+}
+
+func TestPlaybackWaitDoesNotFollowReusedID(t *testing.T) {
+	current := setupRuntimeScheduler(t)
+	backend := &playbackPollSpy{}
+	var mgr soundManager
+	mgr.Init(backend)
+	finished := false
+	thread := current.Create(nil, func(coroutine.Thread) {
+		mgr.Play(1, "pop.wav", false, true, nil, 0, 0)
+		finished = true
+	})
+	current.JoinFirstSlice(thread)
+	// Replaying in the same bank stops the old instance. Simulate a backend
+	// that immediately recycles the numeric ID for the replacement.
+	backend.nextID = 0
+	id := mgr.Play(1, "pop.wav", false, false, nil, 0, 0)
+	backend.queries = nil
+	clock.Update(0, 0)
+	current.Update()
+	if !finished || len(backend.queries) != 0 || !backend.playing[id] || len(mgr.playbacks) != 1 {
+		t.Fatalf("old wait followed replacement: finished=%v, queries=%v, active=%v", finished, backend.queries, mgr.playbacks)
+	}
+}
+
+func TestInterruptedPlaybackWaitStillReleasesSound(t *testing.T) {
+	current := setupRuntimeScheduler(t)
+	backend := &playbackPollSpy{}
+	var mgr soundManager
+	mgr.Init(backend)
+	thread := current.Create(nil, func(coroutine.Thread) {
+		mgr.Play(13, "pop.wav", false, true, nil, 0, 0)
+		t.Error("interrupted script resumed after playback")
+	})
+	current.JoinFirstSlice(thread)
+	current.Stop(thread)
+	clock.Update(0, 0)
+	current.Update()
+	mgr.ReleaseSound(13)
+	backend.playing[backend.nextID] = false
+	mgr.Update()
+	if !slices.Equal(backend.destroys, []engine.Object{13}) {
+		t.Fatalf("released sound destruction = %v", backend.destroys)
+	}
+	assertSoundManagerNoTracking(t, &mgr)
+}
+
+func TestAnimationAudioStopPollsFinishedPlaybackOnce(t *testing.T) {
+	setupRuntimeScheduler(t)
+	backend := &playbackPollSpy{}
+	anim := newTestAnimationComponent()
+	mgr := &anim.sprite.g.soundMgr
+	mgr.Init(backend)
+	id := mgr.Play(1, "walk.wav", true, false, anim.sprite, 0, 0)
+	backend.playing[id] = false
+	anim.stopAnimationAudio(id)
+	if !slices.Equal(backend.queries, []int64{id}) || len(backend.stops) != 0 {
+		t.Fatalf("finished audio: queries=%v, stops=%v", backend.queries, backend.stops)
+	}
+	assertSoundManagerNoTracking(t, mgr)
+}
+
 func TestSpritesWaitForSameSoundIndependently(t *testing.T) {
 	game := setupCloneLimitGame(t)
 	backend := &cloneSoundBackend{}
@@ -915,7 +1023,7 @@ func TestSoundManagerStopIDOnlyStopsRequestedPlayback(t *testing.T) {
 	}
 }
 
-func TestSoundManagerPruneStoppedIDsRemovesStalePathEntries(t *testing.T) {
+func TestSoundManagerPollPlaybackKeepsReplacement(t *testing.T) {
 	backend := &soundManagerTestBackend{}
 	var mgr soundManager
 	mgr.Init(backend)
@@ -924,10 +1032,8 @@ func TestSoundManagerPruneStoppedIDsRemovesStalePathEntries(t *testing.T) {
 	second := mgr.Play(1, "sounds/a.wav", false, false, nil, 0, 0)
 	backend.playing[first] = false
 
-	live := mgr.PruneStoppedIDs([]int64{first, second})
-
-	if len(live) != 1 || live[0] != second {
-		t.Fatalf("live = %+v, want [%d]", live, second)
+	if mgr.pollPlayback(first) || !mgr.pollPlayback(second) {
+		t.Fatalf("expected only replacement playback %d to remain active", second)
 	}
 	if mgr.current[soundPlaybackKey{path: "sounds/a.wav"}] != second {
 		t.Fatalf("current = %+v, want only second playback %d", mgr.current[soundPlaybackKey{path: "sounds/a.wav"}], second)
@@ -1127,24 +1233,23 @@ func TestSoundManagerCloneAndInvalidPlayback(t *testing.T) {
 	}
 	mgr.ReleaseSound(invalidSoundObject)
 	mgr.StopID(invalidPlaybackID)
-	if mgr.RestartID(invalidPlaybackID) || mgr.IsPlaying(invalidPlaybackID) || len(backend.stops) != 0 || len(backend.destroys) != 0 {
+	if mgr.RestartID(invalidPlaybackID) || mgr.pollPlayback(invalidPlaybackID) || len(backend.stops) != 0 || len(backend.destroys) != 0 {
 		t.Fatal("invalid identifiers reached backend")
 	}
 	id := mgr.Play(9, "sound", false, false, nil, 0, 0)
-	if !mgr.IsPlaying(id) {
+	if !mgr.pollPlayback(id) {
 		t.Fatal("live playback reported stopped")
 	}
 	backend.playing[id] = false
-	if mgr.IsPlaying(id) {
+	if mgr.pollPlayback(id) {
 		t.Fatal("stopped playback reported live")
 	}
 	var uninitialized soundManager
 	if uninitialized.RestartID(1) {
 		t.Fatal("restarted without backend")
 	}
-	ids := []int64{1, 2}
-	if got := uninitialized.PruneStoppedIDs(ids); len(got) != 2 {
-		t.Fatal("pruned without backend")
+	if uninitialized.pollPlayback(1) {
+		t.Fatal("found a playback without a backend")
 	}
 	uninitialized.Update()
 }
@@ -1386,7 +1491,7 @@ func TestSoundManagerPlaybackRemovalFinalizesOnlyReleasedSound(t *testing.T) {
 		{"stop path", func(m *soundManager, _ int64) { m.Stop("released.wav") }},
 		{"stop ID", func(m *soundManager, id int64) { m.StopID(id) }},
 		{"restart stopped ID", func(m *soundManager, id int64) { m.RestartID(id) }},
-		{"prune stopped IDs", func(m *soundManager, id int64) { m.PruneStoppedIDs([]int64{id}) }},
+		{"poll stopped ID", func(m *soundManager, id int64) { m.pollPlayback(id) }},
 		{"pause stopped path", func(m *soundManager, _ int64) { m.Pause("released.wav") }},
 		{"resume stopped path", func(m *soundManager, _ int64) { m.Resume("released.wav") }},
 		{"update", func(m *soundManager, _ int64) { m.Update() }},
