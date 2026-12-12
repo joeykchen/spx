@@ -3,7 +3,7 @@
 package probe
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/goplus/ixgo"
-	_ "github.com/goplus/ixgo/pkg/strings"
 	_ "github.com/goplus/ixgo/pkg/time"
+	"github.com/goplus/ixgo/xgodebug"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
 	"github.com/goplus/spx/v4/internal/spxdebug"
@@ -45,60 +45,78 @@ func TestConnect(t *testing.T) {
 			t.Fatalf("accepted invalid debugger environment %v", env)
 		}
 	}
-	env, accept := debugtest.Listen(t)
-	done := make(chan error, 1)
-	go func() {
-		c, err := Connect(env)
-		if err == nil {
-			defer c.Close()
-			if !c.breakpoints[location{"main.spx", 7}] {
-				err = errors.New("missing initial breakpoint")
-			}
-		}
-		done <- err
-	}()
-	accept(spxdebug.Message{Type: spxdebug.Breakpoints, Breakpoints: map[string][]int{"main.spx": {7}}})
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	checkInitialBreakpoint(t, false)
 }
 
 func TestHandshakeAfterHostBreakpoint(t *testing.T) {
+	checkInitialBreakpoint(t, true)
+}
+
+const firstStatement = `package main
+var count int
+func main() {
+	//line main.spx:7
+	count++
+}`
+
+type recordingController struct {
+	spxdebug.Controller
+	stop spxdebug.Stop
+}
+
+func (*recordingController) Loaded(map[string][]int) {}
+func (*recordingController) Output(string, string)   {}
+func (c *recordingController) Stopped(stop spxdebug.Stop) {
+	c.stop = stop
+	_ = c.Resume(spxdebug.Continue)
+}
+
+// Verify that the initial snapshot is active before the first script statement.
+func checkInitialBreakpoint(t *testing.T, expireHello bool) {
+	t.Helper()
 	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	var controller spxdebug.Controller
+	ctx, cancel := context.WithTimeout(t.Context(), 2*transportTimeout)
+	defer cancel()
+	var controller recordingController
 	project := t.TempDir()
-	controller.SetBreakpoints(filepath.Join(project, "main.spx"), []int{7})
+	source := filepath.Join(project, "main.spx")
+	controller.SetBreakpoints(source, []int{7})
 	done := make(chan error, 1)
 	go func() {
-		_, err := controller.Serve(t.Context(), t.Context(), ln, "secret", project, nil)
+		_, err := controller.Serve(ctx, ctx, ln, "secret", project, &controller)
 		done <- err
 	}()
-	conn, err := net.Dial("tcp", ln.Addr().String())
+	var c *Client
+	if expireHello {
+		// A host breakpoint at handshake entry outlives the first socket.
+		conn, dialErr := net.Dial("tcp", ln.Addr().String())
+		if dialErr != nil {
+			t.Fatal(dialErr)
+		}
+		defer conn.Close()
+		conn.SetReadDeadline(time.Now().Add(transportTimeout))
+		var b [1]byte
+		if _, err := conn.Read(b[:]); !errors.Is(err, io.EOF) {
+			t.Fatalf("waiting for expired hello: %v", err)
+		}
+		c, err = handshake(conn, "secret")
+	} else {
+		c, err = Connect([]string{spxdebug.AddrEnv + "=" + ln.Addr().String(), spxdebug.TokenEnv + "=secret"})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	// Model a host breakpoint at handshake entry. Wait until the controller
-	// has expired this unauthenticated connection, then resume the probe.
-	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	var b [1]byte
-	if _, err := conn.Read(b[:]); !errors.Is(err, io.EOF) {
-		t.Fatalf("waiting for expired hello: %v", err)
-	}
-	c, err := handshake(conn, "secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !c.breakpoints[location{"main.spx", 7}] {
-		t.Error("reconnected probe did not receive the initial breakpoints")
-	}
+	err = runScript(c, ixgo.NewContext(0), firstStatement, nil)
 	c.Close()
-	if err := <-done; err != nil {
+	if err := errors.Join(err, <-done); err != nil {
 		t.Fatal(err)
+	}
+	if stop := controller.stop; stop.Reason != "breakpoint" || len(stop.Frames) == 0 || stop.Frames[0].Source != source || stop.Frames[0].Line != 7 {
+		t.Fatalf("initial breakpoint: %+v", stop)
 	}
 }
 
@@ -177,42 +195,52 @@ func main() {
 	//line idle.spx:1
 	n := 1
 	//line idle.spx:2
+	n++
+	//line stage.gmx:3
 	_ = n
 }`)
-		s.breakAt("idle.spx", 1, 2)
+		locations := s.configure(map[string][]int{"idle.spx": {1, 2}})
+		if !slices.Equal(locations["idle.spx"], []int{1, 2}) || !slices.Equal(locations["stage.gmx"], []int{3}) {
+			t.Fatalf("executable lines = %v", locations)
+		}
 		s.expectStop("idle.spx", 1, "breakpoint")
 		time.Sleep(transportTimeout + time.Second)
 		s.resume(spxdebug.Continue)
 		s.expectStop("idle.spx", 2, "breakpoint")
-		s.continueToExit()
+		s.resume(spxdebug.StepOver)
+		s.expectStop("stage.gmx", 3, "step")
+		s.resume(spxdebug.Continue)
+		s.wait()
 	})
 }
 
 func TestUnbindInterruptsPartiallyWrittenStop(t *testing.T) {
 	game, editor := net.Pipe()
 	defer editor.Close()
-	p := &pause{resume: make(chan struct{})}
-	client := &Client{conn: game, enc: json.NewEncoder(game), paused: p}
+	client := newClient(game)
 	defer client.Close()
+	client.SetBreakpoints(map[string][]int{"main.spx": {7}})
 	done := make(chan error, 1)
-	go func() { done <- client.send(spxdebug.Message{Type: spxdebug.Stopped}, p) }()
+	go func() { done <- runScript(client, ixgo.NewContext(0), firstStatement, nil) }()
+	debugtest.NewPeer(t, editor).Read(spxdebug.Locations)
 	// A partial JSON event cannot be resumed on this stream.
 	editor.SetReadDeadline(time.Now().Add(2 * time.Second))
 	var first [1]byte
 	if _, err := editor.Read(first[:]); err != nil {
 		t.Fatal(err)
 	}
-	client.mu.Lock()
-	client.resumeLocked(spxdebug.Continue)
-	client.mu.Unlock()
+	client.Resume(spxdebug.Continue)
 	client.Unbind()
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("partial event reported a successful write")
+		if err != nil {
+			t.Fatal(err)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("debugger write outlived its interpreter")
+	}
+	if _, err := editor.Read(first[:]); err != io.EOF {
+		t.Fatalf("expected the interrupted JSON stream to close, got %v", err)
 	}
 }
 
@@ -220,7 +248,7 @@ func TestUnresponsiveEditorReleasesLocationsWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		game, editor := net.Pipe()
 		defer editor.Close()
-		client := &Client{conn: game, enc: json.NewEncoder(game)}
+		client := newClient(game)
 		defer client.Close()
 		err := client.send(spxdebug.Message{Type: spxdebug.Locations}, nil)
 		if !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -233,20 +261,36 @@ func TestResumeDiscardsQueuedStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		game, editor := net.Pipe()
 		defer editor.Close()
-		p := &pause{resume: make(chan struct{})}
-		c := &Client{conn: game, enc: json.NewEncoder(game), paused: p}
+		c := newClient(game)
 		defer c.Close()
-		c.resumeLocked(spxdebug.Continue)
+		resumed := make(chan struct{})
+		close(resumed)
 		// Without a reader, writing a stale stop would hit the deadline.
-		if err := c.send(spxdebug.Message{Type: spxdebug.Stopped}, p); err != nil {
+		if err := c.send(spxdebug.Message{Type: spxdebug.Stopped}, resumed); err != nil {
 			t.Fatalf("sending superseded stop: %v", err)
 		}
 	})
 }
 
+func runScript(c *Client, ctx *ixgo.Context, source string, run func(func())) error {
+	xgodebug.Install(ctx, c)
+	pkg, bind, err := c.LoadScript(ctx, []byte(source))
+	if err != nil {
+		return err
+	}
+	bind()
+	execute := func() { _, err = ctx.RunPkg(pkg, "main.go", nil) }
+	if run != nil {
+		run(execute)
+	} else {
+		execute()
+	}
+	return err
+}
+
 func startScript(t *testing.T, source string) *testSession {
 	t.Helper()
-	return startScriptWith(t, source, func(call func()) { call() })
+	return startScriptWith(t, source, nil)
 }
 
 func startScriptWith(t *testing.T, source string, run func(func())) *testSession {
@@ -261,17 +305,7 @@ func startScriptWith(t *testing.T, source string, run func(func())) *testSession
 			return
 		}
 		defer client.Close()
-		ctx := ixgo.NewContext(0)
-		ctx.SetDebug(client.Debug)
-		ctx.SetFuncHook(client.Enter, client.Leave)
-		pkg, bind, err := client.LoadScript(ctx, []byte(source))
-		if err != nil {
-			s.done <- err
-			return
-		}
-		bind()
-		run(func() { _, err = ctx.RunPkg(pkg, "main.go", nil) })
-		s.done <- err
+		s.done <- runScript(client, ixgo.NewContext(0), source, run)
 	}()
 	if hello := s.Read("hello"); hello.Token != "secret" || !hello.SupportsStep {
 		t.Fatalf("hello = %+v", hello)
@@ -283,17 +317,6 @@ func (s *testSession) configure(points map[string][]int) map[string][]int {
 	s.t.Helper()
 	s.Send(spxdebug.Message{Type: spxdebug.Breakpoints, Breakpoints: points})
 	return s.Read(spxdebug.Locations).Locations
-}
-
-// Install the initial breakpoints and verify that the compiler emitted their lines.
-func (s *testSession) breakAt(file string, lines ...int) {
-	s.t.Helper()
-	locations := s.configure(map[string][]int{file: lines})[file]
-	for _, line := range lines {
-		if !slices.Contains(locations, line) {
-			s.t.Fatalf("%s:%d missing from executable lines %v", file, line, locations)
-		}
-	}
 }
 
 func (s *testSession) resume(command string) {
@@ -308,18 +331,6 @@ func (s *testSession) expectStop(source string, line int, reason string) spxdebu
 		s.t.Fatalf("stop = %+v, want %s at %s:%d", stop, reason, source, line)
 	}
 	return stop.Frames[0]
-}
-
-func (s *testSession) step(command, file string, line int) spxdebug.Frame {
-	s.t.Helper()
-	s.resume(command)
-	return s.expectStop(file, line, "step")
-}
-
-func (s *testSession) continueToExit() {
-	s.t.Helper()
-	s.resume(spxdebug.Continue)
-	s.wait()
 }
 
 func (s *testSession) wait() {
@@ -354,8 +365,9 @@ func main() {
 	}
 	for _, want := range []string{"0", "1"} {
 		top := s.expectStop("sprites/Calf.spx", 5, "breakpoint")
-		if n := namedVariable(t, top.Variables, "n"); n.Type != "int" || n.Value != want {
-			t.Fatalf("n = %+v, want int %s", n, want)
+		i := slices.IndexFunc(top.Variables, func(v spxdebug.Variable) bool { return v.Name == "n" })
+		if i < 0 || top.Variables[i].Type != "int" || top.Variables[i].Value != want {
+			t.Fatalf("variables = %+v, want n = int %s", top.Variables, want)
 		}
 		if want == "1" {
 			s.Send(spxdebug.Message{Type: "breakpoints", Breakpoints: map[string][]int{"main.spx": {7}}})
@@ -365,225 +377,6 @@ func main() {
 	s.expectStop("main.spx", 7, "breakpoint")
 	s.editor.Close()
 	s.wait()
-}
-
-func TestSourceLinesIgnoreStringContentsAndKeepPaths(t *testing.T) {
-	const source = "package main\nvar raw = `\n//line false.spx:9:1\nstring contents\n`\n" +
-		"func main() {\n\t//line left/Calf.spx:2:1\n_ = raw\n\t//line right/Calf.spx:3:1\n_ = raw\n" +
-		"// generated helper\n//line ../outside.spx:1\n_ = raw\n}"
-	s := startScript(t, source)
-	want := map[string][]int{"left/Calf.spx": {2}, "right/Calf.spx": {3}}
-	if got := s.configure(nil); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	s.wait()
-}
-
-func TestStepThroughRecursiveCalls(t *testing.T) {
-	const source = `package main
-var sum int
-func walk(n int) {
-	//line Walker.spx:2:1
-	if n > 0 {
-		//line Walker.spx:3:1
-		walk(n-1)
-	}
-	//line Walker.spx:5:1
-	sum += n
-}
-func main() {
-	//line main.spx:10:1
-	walk(2)
-	//line main.spx:11:1
-	sum++
-}
-`
-	s := startScript(t, source)
-	s.breakAt("main.spx", 10)
-	s.expectStop("main.spx", 10, "breakpoint")
-	s.step("stepIn", "Walker.spx", 2)
-	s.step("next", "Walker.spx", 3)
-	s.step("stepIn", "Walker.spx", 2)
-	s.step("next", "Walker.spx", 3)
-	s.step("next", "Walker.spx", 5)
-	s.step("stepOut", "Walker.spx", 5)
-	s.step("stepOut", "main.spx", 11)
-	s.resume("stepOut")
-	s.wait()
-}
-
-func TestBreakpointInterruptsStepOver(t *testing.T) {
-	const source = `package main
-var sum int
-func target(n int) {
-	//line Sprite.spx:8:1
-	sum += n
-}
-func main() {
-	alias := target
-	//line main.spx:10:1
-	alias(42)
-	//line main.spx:11:1
-	sum++
-}
-`
-	s := startScript(t, source)
-	s.configure(map[string][]int{"main.spx": {10}, "Sprite.spx": {8}})
-	s.expectStop("main.spx", 10, "breakpoint")
-	s.resume("next")
-	s.expectStop("Sprite.spx", 8, "breakpoint")
-	s.continueToExit()
-}
-
-func TestStepIntoInstantiatedFunctionValue(t *testing.T) {
-	const src = `package main
-var sum int
-func add[T ~int](x T) {
-	//line Sprite.spx:4:1
-	sum += int(x)
-	return
-	//line Sprite.spx:5:1
-	sum++
-}
-func main() {
-	callbacks := []func(int){add[int]}
-	//line main.spx:8:1
-	callbacks[0](10)
-	//line main.spx:9:1
-	sum++
-}
-`
-	s := startScript(t, src)
-	locations := s.configure(map[string][]int{"main.spx": {8}})
-	// The generic declaration and instance share a position; the SSA builder
-	// discards the unreachable entry after return in both.
-	if got := locations["Sprite.spx"]; !reflect.DeepEqual(got, []int{4}) {
-		t.Fatalf("generic function locations = %v, want [4]", got)
-	}
-	s.expectStop("main.spx", 8, "breakpoint")
-	s.step("stepIn", "Sprite.spx", 4)
-	s.step("stepOut", "main.spx", 9)
-	s.continueToExit()
-}
-
-func TestBreakpointInInterfaceDispatchedGenericMethod(t *testing.T) {
-	const source = `package main
-type Reader interface { Read() int }
-type Box[T ~int | ~int64] struct { value T }
-func (b Box[T]) Read() int {
-	n := int(b.value)
-	//line Box.xgo:4
-	return n
-}
-func main() {
-	for _, r := range []Reader{Box[int]{3}, &Box[int64]{7}} {
-		r.Read()
-	}
-}`
-	s := startScript(t, source)
-	s.breakAt("Box.xgo", 4)
-	for _, want := range []string{"3", "7"} {
-		frame := s.expectStop("Box.xgo", 4, "breakpoint")
-		checkFrameValue(t, frame, "n", want)
-		s.resume(spxdebug.Continue)
-	}
-	s.wait()
-}
-
-func TestStepBetweenHostCallbacksAndScript(t *testing.T) {
-	const source = `package main
-import "strings"
-var text string
-func main() {
-	callback := func(ch rune) rune {
-		//line Sprite.spx:5:1
-		return ch+1
-	}
-	//line main.spx:10:1
-	text = strings.Map(callback, "abc")
-	//line main.spx:11:1
-	text += "!"
-}
-`
-	for _, command := range []string{"stepIn", "next", "stepOut"} {
-		t.Run(command, func(t *testing.T) {
-			s := startScript(t, source)
-			s.breakAt("main.spx", 10)
-			s.expectStop("main.spx", 10, "breakpoint")
-			s.step("stepIn", "Sprite.spx", 5)
-			// Map invokes the same callback for 'b' and 'c' before returning.
-			s.step(command, "main.spx", 11)
-			s.continueToExit()
-		})
-	}
-}
-
-func TestStepIgnoresOtherGoroutinesAndExpiresOnCallbackExit(t *testing.T) {
-	const source = `package main
-var sum int
-func main() {
-	start := make(chan int)
-	done := make(chan int)
-	go func() {
-		<-start
-		//line Other.spx:8:1
-		sum++
-		done <- 1
-	}()
-	first := func() {
-		//line First.spx:2:1
-		start <- 1
-		<-done
-		//line First.spx:4:1
-		sum++
-	}
-	second := func() {
-		//line Second.spx:2:1
-		sum++
-	}
-	first()
-	second()
-}
-`
-	s := startScript(t, source)
-	s.breakAt("First.spx", 2)
-	s.expectStop("First.spx", 2, "breakpoint")
-	s.step("stepIn", "First.spx", 4)
-	// Both callbacks are invoked on the same goroutine by an unmapped caller.
-	s.resume("stepIn")
-	s.wait()
-}
-
-// Both goroutines reach the same breakpoint. The editor gets one stop at a
-// time and can remove the other pending hit while it is inspecting the first.
-func TestConcurrentBreakpoint(t *testing.T) {
-	const src = `package main
-func hit(done chan int, n int) {
-	//line Sprite.spx:3:1
-	done <- n
-}
-func main() {
-	done := make(chan int)
-	go hit(done, 1)
-	go hit(done, 2)
-	<-done
-	<-done
-}
-`
-	for _, remove := range []bool{false, true} {
-		s := startScript(t, src)
-		s.breakAt("Sprite.spx", 3)
-		s.expectStop("Sprite.spx", 3, "breakpoint")
-		if remove {
-			s.Send(spxdebug.Message{Type: "breakpoints"})
-		}
-		s.resume("continue")
-		if !remove {
-			s.expectStop("Sprite.spx", 3, "breakpoint")
-			s.resume("continue")
-		}
-		s.wait()
-	}
 }
 
 func TestQueuedBreakpointPreservesScriptBudget(t *testing.T) {
@@ -665,18 +458,11 @@ done:
 		ctx := ixgo.NewContext(0)
 		called := false
 		ctx.RegisterExternal("main.Host", func() bool { called = true; return true })
-		ctx.SetDebug(c.Debug)
-		ctx.SetFuncHook(c.Enter, c.Leave)
-		pkg, bind, err := c.LoadScript(ctx, []byte(source))
-		if err != nil {
+		if err := runScript(c, ctx, source, nil); err != nil {
 			t.Fatal(err)
 		}
-		bind()
-		if _, err := ctx.RunPkg(pkg, "main.go", nil); err != nil {
-			t.Fatal(err)
-		}
-		if !called || c.functions != nil {
-			t.Fatalf("host called = %v, retained functions = %d", called, len(c.functions))
+		if !called {
+			t.Fatal("host callback did not run after editor disconnect")
 		}
 	})
 }

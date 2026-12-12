@@ -24,6 +24,7 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/transform"
 	"github.com/goplus/ixgo/xgobuild"
+	"github.com/goplus/ixgo/xgodebug"
 	spxfs "github.com/goplus/spx/v4/fs"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/spxproject"
@@ -136,7 +137,9 @@ func Init(ctx *ixgo.Context, options ...InitOption) error {
 
 	ixgoCtx = ctx
 	buildOptions = opts
-	installScriptDebugger(ctx, opts.debugger)
+	if opts.debugger != nil {
+		xgodebug.Install(ctx, opts.debugger)
+	}
 	return nil
 }
 
