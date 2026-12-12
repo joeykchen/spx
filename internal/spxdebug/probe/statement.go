@@ -128,20 +128,51 @@ type statementBuilder struct {
 	typeSwitches []*ast.TypeSwitchStmt
 }
 
+type functionStatements struct {
+	*statementBuilder
+	labels map[string]labelUses
+}
+
+type labelUses struct{ jump, control bool }
+
 func (m *statementBuilder) function(recv *ast.FieldList, signature *ast.FuncType, body *ast.BlockStmt, receiver bool) {
 	if body == nil {
 		return
 	}
-	// Separate goto targets from break/continue targets. Goto must run the
-	// entry before a labeled statement. Break and continue still target the
-	// original loop, switch or select, even if instrumentation adds a block.
-	beforeNested := len(m.entries)
-	beforeSwitches := len(m.typeSwitches)
+	beforeNested, beforeSwitches := len(m.entries), len(m.typeSwitches)
 	f := functionStatements{statementBuilder: m}
+	f.scan(body, receiver)
+	beforeBody := len(m.entries)
+	body.List = f.list(body.List, location{})
+	if len(m.entries) == beforeNested {
+		m.typeSwitches = m.typeSwitches[:beforeSwitches]
+		return
+	}
+
+	var prologue []ast.Stmt
+	if recv != nil && receiver {
+		// Even when only a nested handler has entries, it captures this
+		// alias independently of local variables named this.
+		prologue = append(prologue, assignment(classReceiver, token.DEFINE, ast.NewIdent("this")))
+	}
+	if len(m.entries) != beforeBody {
+		if receiver {
+			prologue = append(prologue, debugRead(ast.NewIdent(classReceiver)))
+		}
+		prologue = appendParameterReads(prologue, recv, signature.Params, signature.Results)
+	}
+	if len(prologue) > 0 {
+		body.List = append(prologue, body.List...)
+	}
+}
+
+// Nested functions have their own labels. Within this function separate goto
+// targets from break/continue targets before inserting any statement entries.
+func (f *functionStatements) scan(body *ast.BlockStmt, receiver bool) {
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
-			m.function(nil, n.Type, n.Body, receiver)
+			f.function(nil, n.Type, n.Body, receiver)
 			return false
 		case *ast.BranchStmt:
 			if n.Label == nil {
@@ -162,49 +193,25 @@ func (m *statementBuilder) function(recv *ast.FieldList, signature *ast.FuncType
 		}
 		return true
 	})
-	before := len(m.entries)
-	body.List = f.list(body.List, location{})
-	if len(m.entries) == beforeNested {
-		m.typeSwitches = m.typeSwitches[:beforeSwitches]
-		return
-	}
-	var observe []ast.Stmt
-	if recv != nil && receiver {
-		// A stable alias also captures the class instance in nested event
-		// handlers, independently of local variables named this.
-		observe = append(observe, assignment(classReceiver, token.DEFINE, ast.NewIdent("this")))
-	}
-	if len(m.entries) != before {
-		// DebugRefs observe the enclosing instance, arguments and named results
-		// once on entry, including in closures that never read a class field.
-		if receiver {
-			observe = append(observe, assignment("_", token.ASSIGN, ast.NewIdent(classReceiver)))
+}
+
+// Read arguments and named results on entry so ixgo emits their DebugRefs
+// even when the body never uses them.
+func appendParameterReads(out []ast.Stmt, lists ...*ast.FieldList) []ast.Stmt {
+	for _, fields := range lists {
+		if fields == nil {
+			continue
 		}
-		for _, fields := range []*ast.FieldList{recv, signature.Params, signature.Results} {
-			if fields == nil {
-				continue
-			}
-			for _, field := range fields.List {
-				for _, name := range field.Names {
-					if name.Name != "_" {
-						value := &ast.Ident{NamePos: name.Pos(), Name: name.Name}
-						observe = append(observe, assignment("_", token.ASSIGN, value))
-					}
+		for _, field := range fields.List {
+			for _, name := range field.Names {
+				if name.Name != "_" {
+					out = append(out, debugRead(&ast.Ident{NamePos: name.Pos(), Name: name.Name}))
 				}
 			}
 		}
 	}
-	if len(observe) > 0 {
-		body.List = append(observe, body.List...)
-	}
+	return out
 }
-
-type functionStatements struct {
-	*statementBuilder
-	labels map[string]labelUses
-}
-
-type labelUses struct{ jump, control bool }
 
 func (f *functionStatements) loc(pos token.Pos) location {
 	return f.lines[f.file.PositionFor(pos, false).Line]
@@ -212,6 +219,10 @@ func (f *functionStatements) loc(pos token.Pos) location {
 
 func assignment(name string, op token.Token, value ast.Expr) *ast.AssignStmt {
 	return &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(name)}, Tok: op, Rhs: []ast.Expr{value}}
+}
+
+func debugRead(value ast.Expr) ast.Stmt {
+	return assignment("_", token.ASSIGN, value)
 }
 
 func markerMember(name string) *ast.SelectorExpr {
@@ -235,21 +246,18 @@ func (f *functionStatements) list(stmts []ast.Stmt, previous location) []ast.Stm
 	return result
 }
 
-func (f *functionStatements) appendStatement(out []ast.Stmt, stmt ast.Stmt, previous location) ([]ast.Stmt, location) {
-	// Move goto targets ahead of the entry. A break/continue label stays
-	// attached to its original statement, including in a chain of labels.
-	target := stmt
-	link := &target
+// Move goto targets ahead of the entry. Keep break/continue labels attached
+// to the original statement and return the statement beneath the labels.
+func (f *functionStatements) moveGotoLabels(out []ast.Stmt, link *ast.Stmt) ([]ast.Stmt, ast.Stmt) {
 	for {
 		label, ok := (*link).(*ast.LabeledStmt)
 		if !ok {
-			break
+			return out, *link
 		}
 		name := label.Label.Name
 		uses := f.labels[name]
 		if uses.jump {
 			out = append(out, &ast.LabeledStmt{Label: label.Label, Colon: label.Colon, Stmt: &ast.EmptyStmt{Semicolon: label.Colon}})
-			previous = location{}
 			if !uses.control {
 				*link = label.Stmt
 				continue
@@ -260,17 +268,24 @@ func (f *functionStatements) appendStatement(out []ast.Stmt, stmt ast.Stmt, prev
 		}
 		link = &label.Stmt
 	}
-	stmt = *link
+}
+
+func (f *functionStatements) appendStatement(out []ast.Stmt, stmt ast.Stmt, previous location) ([]ast.Stmt, location) {
+	target := stmt
+	before := len(out)
+	out, stmt = f.moveGotoLabels(out, &target)
+	if len(out) != before {
+		previous = location{} // A goto can skip the preceding statement.
+	}
 	pos := stmt.Pos()
 	loc := f.loc(pos)
-	fresh := loc.source != "" && loc != previous
 	switch s := stmt.(type) {
 	case *ast.ForStmt, *ast.RangeStmt:
 		loop, loc := f.loop(stmt, target, previous)
 		return append(out, loop), loc
 	case *ast.BlockStmt:
 		s.List = f.list(s.List, previous)
-		fresh = false
+		return append(out, target), loc
 	case *ast.EmptyStmt:
 		return append(out, target), previous
 	case *ast.DeclStmt:
@@ -296,7 +311,7 @@ func (f *functionStatements) appendStatement(out []ast.Stmt, stmt ast.Stmt, prev
 	case *ast.SelectStmt:
 		f.clauses(s.Body, loc)
 	}
-	if fresh {
+	if loc.source != "" && loc != previous {
 		out = append(out, &ast.ExprStmt{X: f.entry(pos, loc)})
 	}
 	return append(out, target), loc
@@ -315,7 +330,7 @@ func bindTypeSwitch(s *ast.TypeSwitchStmt) {
 		variable := &ast.Ident{NamePos: c.Colon, Name: name.Name}
 		declare := &ast.AssignStmt{Lhs: []ast.Expr{variable}, Tok: token.DEFINE, Rhs: []ast.Expr{ast.NewIdent(caseValue)}}
 		// A guard need only be used in one case, unlike an ordinary local.
-		use := assignment("_", token.ASSIGN, ast.NewIdent(name.Name))
+		use := debugRead(ast.NewIdent(name.Name))
 		c.Body = append([]ast.Stmt{declare, use}, c.Body...)
 	}
 }
@@ -340,23 +355,18 @@ func (f *functionStatements) clauses(body *ast.BlockStmt, loc location) {
 	}
 }
 
-// Keep the original init, post, range expression and control transfers. On
-// entry the source line is visited before evaluating init or the iterable.
-// Later visits happen at each condition check or successful range iteration.
-func (f *functionStatements) loop(stmt, target ast.Stmt, previous location) (ast.Stmt, location) {
-	var body *ast.BlockStmt
-	var cond *ast.Expr
-	pos := stmt.Pos()
-	var again token.Pos
-	// XGo can place the source directive between 'for' and its header.
+// XGo can place the source directive between 'for' and its header.
+// Look for the first mapped part of the header and the repeat site.
+func (f *functionStatements) loopPositions(stmt ast.Stmt) (pos, again token.Pos, body *ast.BlockStmt) {
+	pos = stmt.Pos()
 	switch s := stmt.(type) {
 	case *ast.ForStmt:
 		body = s.Body
-		if f.loc(pos).source == "" && s.Init != nil {
+		if s.Init != nil && f.loc(pos).source == "" {
 			pos = s.Init.Pos()
 		}
 		if s.Cond != nil {
-			cond, again = &s.Cond, s.Cond.Pos()
+			again = s.Cond.Pos()
 			if f.loc(pos).source == "" {
 				pos = again
 			}
@@ -367,13 +377,17 @@ func (f *functionStatements) loop(stmt, target ast.Stmt, previous location) (ast
 			pos = s.Range
 		}
 	}
+	return pos, again, body
+}
+
+// Visit the header before evaluating init or the iterable. Later visits
+// happen at each condition check or successful range iteration.
+func (f *functionStatements) loop(stmt, target ast.Stmt, previous location) (ast.Stmt, location) {
+	pos, again, body := f.loopPositions(stmt)
 	loc := f.loc(pos)
 	body.List = f.list(body.List, loc)
 	if loc.source == "" {
 		return target, loc
-	}
-	if f.loc(again) != loc {
-		again = pos
 	}
 	// Use untyped constants from the instrumentation package so user declarations
 	// can shadow true, false and bool, including a loop condition of a defined type.
@@ -388,19 +402,23 @@ func (f *functionStatements) loop(stmt, target ast.Stmt, previous location) (ast
 		// flag. Observe its address on both sides to identify its caller,
 		// including when an iterator reenters the same source loop.
 		cell := func() ast.Stmt {
-			return assignment("_", token.ASSIGN, &ast.UnaryExpr{Op: token.AND, X: ast.NewIdent(firstVisit)})
+			return debugRead(&ast.UnaryExpr{Op: token.AND, X: ast.NewIdent(firstVisit)})
 		}
 		before = append(before, cell())
 		prologue = append(prologue, cell())
 	}
-	if cond != nil {
-		check := &ast.BinaryExpr{X: ast.NewIdent(firstVisit), Op: token.LOR, Y: f.entry(again, loc)}
-		test := &ast.BinaryExpr{X: *cond, Op: token.EQL, Y: markerMember("True")}
-		*cond = &ast.BinaryExpr{X: check, Op: token.LAND, Y: test}
+	if f.loc(again) != loc {
+		again = pos
+	}
+	repeat := f.entry(again, loc)
+	if s, ok := stmt.(*ast.ForStmt); ok && s.Cond != nil {
+		check := &ast.BinaryExpr{X: ast.NewIdent(firstVisit), Op: token.LOR, Y: repeat}
+		test := &ast.BinaryExpr{X: s.Cond, Op: token.EQL, Y: markerMember("True")}
+		s.Cond = &ast.BinaryExpr{X: check, Op: token.LAND, Y: test}
 	} else {
 		check := &ast.IfStmt{
 			Cond: &ast.UnaryExpr{Op: token.NOT, X: ast.NewIdent(firstVisit)},
-			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: f.entry(again, loc)}}},
+			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: repeat}}},
 		}
 		prologue = append(prologue, check)
 	}

@@ -148,7 +148,8 @@ func Build(files map[string][]byte) error {
 // BuildFS builds from a borrowed file system that must remain usable while the
 // Engine can load project resources.
 func BuildFS(fsys fs.FS) error {
-	stopRunAndLock(true)
+	stopRunAndLock()
+	binding.release() // A rebuild also replaces a program that has never run.
 	defer mu.Unlock()
 
 	if ixgoCtx == nil {
@@ -219,19 +220,17 @@ func Run() (exitCode int, err error) {
 
 // Shutdown requests the game to stop and waits for it to exit.
 func Shutdown() error {
-	stopRunAndLock(false)
+	stopRunAndLock()
 	mu.Unlock()
 	return nil
 }
 
 // stopRunAndLock requests exit for any active Run and returns with mu held.
-// Only a rebuild releases a bound program that has never run.
-func stopRunAndLock(replacing bool) {
+func stopRunAndLock() {
 	for {
 		mu.Lock()
-		if binding.unbind != nil && (replacing || binding.started) {
-			binding.unbind()
-			binding = debuggerBinding{}
+		if binding.started {
+			binding.release() // Resume a paused script before waiting for Run.
 		}
 		done := runDone
 		if done == nil {

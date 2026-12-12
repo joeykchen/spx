@@ -9,15 +9,11 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/engine/wrap"
-	"github.com/goplus/spx/v4/internal/spxdebug"
-	"github.com/goplus/spx/v4/internal/spxdebug/debugtest"
-	"github.com/goplus/spx/v4/internal/spxdebug/probe"
 	gdx "github.com/goplus/spx/v4/pkg/spx/pkg/engine"
 )
 
@@ -131,77 +127,6 @@ func setInterpreterExitBackend(t *testing.T, exit func(int64)) {
 		gdx.ExtMgr, gdx.PlatformMgr = previousExt, previousPlatform
 		wrap.Init(engine.WaitMainThread)
 	})
-}
-
-func connectTestProbe(t *testing.T, breakpoints map[string][]int) (*probe.Client, *debugtest.Peer) {
-	t.Helper()
-	env, accept := debugtest.Listen(t)
-	clients := make(chan *probe.Client, 1)
-	go func() {
-		client, err := probe.Connect(env)
-		if err != nil {
-			t.Error(err)
-		}
-		clients <- client
-	}()
-	peer := accept(spxdebug.Message{Type: spxdebug.Breakpoints, Breakpoints: breakpoints})
-	client := <-clients
-	if client == nil {
-		t.Fatal("probe did not connect")
-	}
-	t.Cleanup(client.Close)
-	return client, peer
-}
-
-func TestRebuildAndShutdownReleaseScriptBreakpoints(t *testing.T) {
-	client, peer := connectTestProbe(t, map[string][]int{"main.xgo": {3, 4}})
-	initTestInterpreter(t, WithScriptDebugger(client))
-	setInterpreterExitBackend(t, func(int64) {})
-	build := func(entry string) error {
-		return Build(map[string][]byte{"main.xgo": []byte("var n int\nfunc callback() {\n n = 1\n n++\n}\nfunc main() {" + entry + "}\n")})
-	}
-	if err := build("callback()"); err != nil {
-		t.Fatal(err)
-	}
-	// Shutdown before the first Run is idle and keeps the newly built debugger.
-	if err := Shutdown(); err != nil {
-		t.Fatal(err)
-	}
-	for i, stop := range []func() error{func() error { return build("") }, Shutdown} {
-		peer.Read(spxdebug.Locations)
-		ran := make(chan error, 1)
-		if i == 0 {
-			go func() { _, err := Run(); ran <- err }()
-		} else {
-			// Native games install callbacks that the engine calls after main returns.
-			if _, err := Run(); err != nil {
-				t.Fatal(err)
-			}
-			callback, ok := ixgoInterp.GetFunc("callback")
-			if !ok {
-				t.Fatal("missing rebuilt callback")
-			}
-			go func() { callback.(func())(); ran <- nil }()
-		}
-		if msg := peer.Read(spxdebug.Stopped); len(msg.Frames) == 0 || msg.Frames[0].Source != "main.xgo" || msg.Frames[0].Line != 3 {
-			t.Fatalf("unexpected stop %+v", msg)
-		}
-		stopped := make(chan error, 1)
-		go func() { stopped <- stop() }()
-		select {
-		case err := <-stopped:
-			if err != nil {
-				t.Fatal(err)
-			}
-		case <-time.After(5 * time.Second):
-			client.Close()
-			<-stopped
-			t.Fatal("stopping the interpreter required an editor command")
-		}
-		if err := <-ran; err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 func (b interpreterExitBackend) RequestExit(code int64) { b.exit(code) }

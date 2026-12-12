@@ -3,6 +3,7 @@
 package probe
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"reflect"
@@ -362,6 +363,286 @@ func main() {
 	checkFrameValue(t, frame, "count", "2")
 	if v := field(t, namedVariable(t, frame.Variables, "private"), "[1]"); v.Value != "2" {
 		t.Fatalf("private map entry = %+v", v)
+	}
+	s.continueToExit()
+}
+
+func TestStoppedFramesAndLexicalLocals(t *testing.T) {
+	const source = `package main
+var sink int
+func use(a, b int) { sink += a+b }
+func leaf(n, unused int) {
+	double := n*2
+	//line Leaf.spx:3:1
+	use(double,n)
+}
+func main() {
+	a := 2
+	b := 3
+	{
+		a := 7
+		inside := 1
+		//line main.spx:6:1
+		use(a,inside)
+	}
+	//line main.spx:8:1
+	leaf(a+b,10)
+}`
+	s := startScript(t, source)
+	s.configure(map[string][]int{"main.spx": {6}, "Leaf.spx": {3}})
+	stop := s.Read("stopped")
+	if len(stop.Frames) != 1 {
+		t.Fatalf("main frames = %+v", stop.Frames)
+	}
+	checkLocals(t, stop.Frames[0], "main.spx", 6, map[string]string{"a": "7", "b": "3", "inside": "1"})
+	s.resume("continue")
+	stop = s.Read("stopped")
+	if len(stop.Frames) != 2 {
+		t.Fatalf("nested frames = %+v", stop.Frames)
+	}
+	checkLocals(t, stop.Frames[0], "Leaf.spx", 3, map[string]string{"double": "10", "n": "5", "unused": "10"})
+	checkLocals(t, stop.Frames[1], "main.spx", 8, map[string]string{"a": "2", "b": "3"})
+	s.continueToExit()
+}
+
+func TestLocalUpdatesThroughAliasesAndClosures(t *testing.T) {
+	const source = `package main
+var sink int
+func change(x *int) { *x = 8 }
+func main() {
+	i := 3
+	captured := 5
+	callback := func() { captured++ }
+	change(&i)
+	callback()
+	n := 7
+	//line main.spx:8:1
+	sink += n
+}`
+	s := startScript(t, source)
+	s.breakAt("main.spx", 8)
+	frame := s.expectStop("main.spx", 8, "breakpoint")
+	checkFrameValue(t, frame, "n", "7")
+	checkFrameValue(t, frame, "i", "8")
+	checkFrameValue(t, frame, "captured", "<unavailable>")
+	s.continueToExit()
+}
+
+func checkLocals(t *testing.T, frame spxdebug.Frame, source string, line int, want map[string]string) {
+	t.Helper()
+	if frame.Source != source || frame.Line != line {
+		t.Fatalf("frame = %+v, want %s:%d", frame, source, line)
+	}
+	got := make(map[string]string)
+	for _, v := range frame.Variables {
+		got[v.Name] = v.Value
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("locals at %s:%d = %v, want %v", source, line, got, want)
+	}
+}
+
+func TestCallerRetainsReadOnlyCapturedReceiver(t *testing.T) {
+	const source = `package main
+type SpriteImpl struct { score int }
+type Calf struct { SpriteImpl }
+var total int
+func (this *Calf) report(n int) {
+	//line Calf.spx:4:1
+	total += n
+}
+func (this *Calf) start() {
+	callback := func() {
+		n := this.score
+		//line Calf.spx:2:1
+		this.report(n)
+	}
+	callback()
+}
+func main() { (&Calf{SpriteImpl{score:12}}).start() }`
+	s := startScript(t, source)
+	s.breakAt("Calf.spx", 4)
+	stop := s.Read("stopped")
+	if len(stop.Frames) != 2 || stop.Frames[1].Line != 2 {
+		t.Fatalf("frames = %+v", stop.Frames)
+	}
+	if stop.Frames[1].Receiver != nil {
+		t.Fatalf("local SpriteImpl treated as an SPX class: %+v", stop.Frames[1].Receiver)
+	}
+	receiver := namedVariable(t, stop.Frames[1].Variables, "this")
+	if receiver.Type != "*main.Calf" || len(receiver.Children) != 0 || receiver.Value != "*main.Calf (pointee not captured)" {
+		t.Fatalf("captured receiver = %+v", receiver)
+	}
+	s.continueToExit()
+}
+
+// The game only writes the shared objects after starting its goroutine. A
+// debugger-induced read of any of them at the breakpoint is a real race.
+func TestBreakpointWithConcurrentWriter(t *testing.T) {
+	const source = `package main
+type Calf struct { score int }
+var sink int
+func borrow(*int) {}
+func write(value *int, items []int, obj *Calf, done chan struct{}) {
+	for i := 0; i < 100; i++ { *value = i; items[0] = i; obj.score = i }
+	close(done)
+}
+func main() {
+	value := 1
+	items := []int{2}
+	obj := &Calf{score:3}
+	done := make(chan struct{})
+	go write(&value, items, obj, done)
+	marker := 77
+	//line main.spx:8:1
+	sink = marker + len(items)
+	//line main.spx:9:1
+	borrow(&value)
+	<-done
+}`
+	s := startScript(t, source)
+	s.breakAt("main.spx", 8, 9)
+	stop := s.Read("stopped")
+	checkLocals(t, stop.Frames[0], "main.spx", 8, map[string]string{
+		"done": "chan struct {}", "marker": "77", "value": "<unavailable>",
+		"items": "[]int (len=1, elements not captured)", "obj": "*main.Calf (pointee not captured)",
+	})
+	s.resume("continue")
+	top := s.expectStop("main.spx", 9, "breakpoint")
+	if v := namedVariable(t, top.Variables, "value"); v.Value != "<unavailable>" || len(v.Children) != 0 {
+		t.Fatalf("shared address = %+v", v)
+	}
+	s.continueToExit()
+}
+
+func TestClosureDoesNotReadAnEscapedCell(t *testing.T) {
+	const source = `package main
+var shared *int
+func publish(p *int) { shared = p }
+func main() {
+ n := 5
+ callback := func() {
+  publish(&n)
+  //line callback.spx:1
+  *shared = 8
+  //line callback.spx:2
+  if n != 8 { panic("write lost") }
+ }
+ callback()
+}`
+	s := startScript(t, source)
+	s.breakAt("callback.spx", 1, 2)
+	for _, line := range []int{1, 2} {
+		frame := s.expectStop("callback.spx", line, "breakpoint")
+		checkFrameValue(t, frame, "n", "<unavailable>")
+		s.resume(spxdebug.Continue)
+	}
+	s.wait()
+}
+
+func TestClassFieldStorageAtNativeBoundary(t *testing.T) {
+	const host = `package host
+var Args []string
+var Hook func()
+var Registry map[string]any
+func Slot() *any
+func Save(*int)
+func Print(args ...any) (int, error)
+`
+	for _, tt := range []struct {
+		name, body string
+		readable   bool
+	}{
+		{"print scalars", `host.Print("id", id)`, true},
+		{"print native argument", `host.Print(host.Args[0])`, true},
+		{"pass script pointer", `host.Print("id", &id)`, false},
+		{"pass pointer directly", `host.Save(&id)`, false},
+		{"forward variadic slice", `args := []any{&id}; host.Print(args...)`, false},
+		{"read map length", `m := map[int]int{id: id}; host.Print(len(m))`, true},
+		{"store scalar in native map", `host.Registry["id"] = id`, true},
+		{"publish pointer in native map", `host.Registry["id"] = &id`, false},
+		{"install native callback", `host.Hook = func() { id++ }`, false},
+		{"indirect callback", `callback = func() { host.Print(id) }; callback()`, false},
+		{"pass native result onward", `host.Print(host.Slot())`, false},
+		{"publish via native result", `*host.Slot() = &id`, false},
+		{"compare native result", `_ = host.Slot() == nil`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := ixgo.NewContext(0)
+			if err := ctx.AddImportFile("test.local/host", "host.go", host); err != nil {
+				t.Fatal(err)
+			}
+			pkg, err := ctx.LoadFile("main.go", `package main
+import "test.local/host"
+var id int
+var callback func()
+func main() { `+tt.body+` }`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := escapedClassFields(pkg, scriptFunctions(pkg)) != nil; got != tt.readable {
+				t.Errorf("field readable = %t, want %t", got, tt.readable)
+			}
+		})
+	}
+}
+
+func TestScriptClassSnapshot(t *testing.T) {
+	type stage struct{ score int }
+	type sprite struct {
+		*stage
+		id int
+	}
+	class := scriptClass{fields: []classField{
+		{name: "id", typ: "int", index: []int{1}},
+		{name: "score", typ: "int", index: []int{0, 0}},
+	}}
+	values := newValueSnapshot(reflect.TypeFor[sprite]().PkgPath())
+	for _, self := range []any{sprite{}, (*sprite)(nil), new(struct{})} {
+		if got := class.snapshot(values, self); got != nil {
+			t.Errorf("unexpected receiver snapshot for %T: %+v", self, got)
+		}
+	}
+	self := &sprite{id: 17} // The embedded stage has not been attached yet.
+	receiver := class.snapshot(values, self)
+	if receiver == nil {
+		t.Fatal("missing sprite receiver")
+	}
+	if field(t, *receiver, "id").Value != "17" || field(t, *receiver, "score").Value != "<unavailable>" {
+		t.Fatalf("fields before stage attachment: %+v", receiver.Children)
+	}
+	values.remaining = 1
+	receiver = class.snapshot(values, self)
+	if len(receiver.Children) != 1 || receiver.Children[0].Name != "id" || !strings.Contains(receiver.Value, "showing 1 of 2") || values.remaining != 0 {
+		t.Errorf("truncated receiver = %+v, remaining budget = %d", receiver, values.remaining)
+	}
+}
+
+func TestLocalsLimitUsesVisibleNames(t *testing.T) {
+	var names, args []string
+	for i := range 70 {
+		names = append(names, fmt.Sprintf("v%02d", i))
+		args = append(args, strconv.Itoa(i))
+	}
+	source := fmt.Sprintf(`package main
+func main() {
+ aOuter := 7
+ _ = aOuter
+ func(%s int) {
+  //line main.spx:1
+  _ = v00
+ }(%s)
+}`, strings.Join(names, ","), strings.Join(args, ","))
+	s := startScript(t, source)
+	s.breakAt("main.spx", 1)
+	locals := s.expectStop("main.spx", 1, "breakpoint").Variables
+	if len(locals) != 64 {
+		t.Fatalf("captured %d variables", len(locals))
+	}
+	for i, v := range locals {
+		if v.Name != names[i] || v.Value != args[i] {
+			t.Fatalf("variable %d = %+v, want %s = %s", i, v, names[i], args[i])
+		}
 	}
 	s.continueToExit()
 }

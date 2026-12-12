@@ -21,15 +21,19 @@ import (
 type Controller struct {
 	mu          sync.Mutex
 	breakpoints map[string][]int
-	active      *bridgeCommands
+	active      *bridgeSession
 }
 
-// Updates are coalesced. A pending resume always follows the latest snapshot.
-type bridgeCommands struct {
+// Each engine gets a fresh command queue and negotiates its own capabilities.
+type bridgeSession struct {
+	project      string
+	events       Events
+	supportsStep bool
+
+	// Coalesce updates and always send the latest snapshot before resuming.
 	changed            chan struct{}
 	breakpointsChanged bool
 	resume             string
-	supportsStep       bool
 }
 
 func (c *Controller) SetBreakpoints(path string, lines []int) {
@@ -77,6 +81,7 @@ func (c *Controller) Serve(ctx, editor context.Context, ln *net.TCPListener, tok
 	defer ln.Close()
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	defer stop()
+	session := &bridgeSession{project: project, events: events}
 	for {
 		conn, err := ln.Accept()
 		if errors.Is(err, os.ErrDeadlineExceeded) && ctx.Err() == nil {
@@ -91,14 +96,14 @@ func (c *Controller) Serve(ctx, editor context.Context, ln *net.TCPListener, tok
 		if err != nil {
 			return false, fmt.Errorf("waiting for the script debugger (use a matching native runtime bridge): %w", err)
 		}
-		connected, err := c.servePeer(ctx, editor, conn, ln, token, project, events)
+		connected, err := c.servePeer(ctx, editor, conn, ln, token, session)
 		if connected || err != nil {
 			return connected, err
 		}
 	}
 }
 
-func (c *Controller) servePeer(ctx, editor context.Context, conn net.Conn, ln net.Listener, token, project string, events Events) (bool, error) {
+func (c *Controller) servePeer(ctx, editor context.Context, conn net.Conn, ln net.Listener, token string, session *bridgeSession) (bool, error) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
@@ -111,34 +116,43 @@ func (c *Controller) servePeer(ctx, editor context.Context, conn net.Conn, ln ne
 	}
 	conn.SetReadDeadline(time.Time{})
 	ln.Close()
-	return true, c.exchange(ctx, editor, conn, dec, project, events, hello.SupportsStep)
+	session.supportsStep = hello.SupportsStep
+	return true, c.exchange(ctx, editor, conn, dec, session)
 }
 
-func (c *Controller) exchange(ctx, editor context.Context, conn net.Conn, dec *json.Decoder, project string, events Events, supportsStep bool) error {
-	commands := &bridgeCommands{
-		changed: make(chan struct{}, 1), supportsStep: supportsStep,
-	}
+// Register the session and capture its first snapshot under the same lock so
+// a concurrent breakpoint edit is either in the snapshot or queued for delivery.
+func (c *Controller) attach(editor context.Context, session *bridgeSession) (Message, error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.active != nil {
-		c.mu.Unlock()
-		return errors.New("a script debugger is already connected")
+		return Message{}, errors.New("a script debugger is already connected")
 	}
-	c.active = commands
-	var initial map[string][]int
-	if editor.Err() == nil {
-		initial = c.snapshotLocked(project)
+	session.changed = make(chan struct{}, 1)
+	c.active = session
+	if editor.Err() != nil {
+		return Message{Type: Breakpoints}, nil
 	}
+	return c.snapshotLocked(), nil
+}
+
+func (c *Controller) detach() {
+	c.mu.Lock()
+	c.active = nil
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		c.active = nil
-		c.mu.Unlock()
-	}()
+}
+
+func (c *Controller) exchange(ctx, editor context.Context, conn net.Conn, dec *json.Decoder, session *bridgeSession) error {
+	initial, err := c.attach(editor, session)
+	if err != nil {
+		return err
+	}
+	defer c.detach()
 
 	// Even after an early editor disconnect the native probe needs its first
 	// snapshot to finish startup. After that, EOF releases old and new probes.
 	enc := json.NewEncoder(conn)
-	if err := enc.Encode(Message{Type: Breakpoints, Breakpoints: initial}); err != nil {
+	if err := enc.Encode(initial); err != nil {
 		return err
 	}
 	closeOnDetach := context.AfterFunc(editor, func() { conn.Close() })
@@ -146,11 +160,11 @@ func (c *Controller) exchange(ctx, editor context.Context, conn net.Conn, dec *j
 	ctx, cancel := context.WithCancel(ctx)
 	written := make(chan error, 1)
 	go func() {
-		err := c.writeCommands(ctx, enc, project, commands)
+		err := c.writeCommands(ctx, enc, session.changed)
 		conn.Close() // Wake the reader on cancellation or a failed write.
 		written <- err
 	}()
-	err := readEvents(dec, project, events)
+	err = readEvents(dec, session.project, session.events)
 	cancel()
 	conn.Close() // Interrupt a write even if the peer never reads its commands.
 	writeErr := <-written
@@ -160,14 +174,14 @@ func (c *Controller) exchange(ctx, editor context.Context, conn net.Conn, dec *j
 	return err
 }
 
-func (c *Controller) writeCommands(ctx context.Context, enc *json.Encoder, project string, commands *bridgeCommands) error {
+func (c *Controller) writeCommands(ctx context.Context, enc *json.Encoder, changed <-chan struct{}) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-commands.changed:
+		case <-changed:
 		}
-		for _, msg := range c.takeCommands(project, commands) {
+		for _, msg := range c.takeCommands() {
 			if err := enc.Encode(msg); err != nil {
 				return err
 			}
@@ -176,12 +190,13 @@ func (c *Controller) writeCommands(ctx context.Context, enc *json.Encoder, proje
 }
 
 // Send breakpoint edits (including a cleared last breakpoint) before resume.
-func (c *Controller) takeCommands(project string, commands *bridgeCommands) []Message {
+func (c *Controller) takeCommands() []Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	commands := c.active
 	var batch []Message
 	if commands.breakpointsChanged {
-		batch = append(batch, Message{Type: Breakpoints, Breakpoints: c.snapshotLocked(project)})
+		batch = append(batch, c.snapshotLocked())
 		commands.breakpointsChanged = false
 	}
 	if commands.resume != "" {
@@ -191,29 +206,31 @@ func (c *Controller) takeCommands(project string, commands *bridgeCommands) []Me
 	return batch
 }
 
-func (c *Controller) snapshotLocked(project string) map[string][]int {
+func (c *Controller) snapshotLocked() Message {
 	points := make(map[string][]int)
 	for path, lines := range c.breakpoints {
-		if rel, err := filepath.Rel(project, path); err == nil && filepath.IsLocal(rel) {
+		if rel, err := filepath.Rel(c.active.project, path); err == nil && filepath.IsLocal(rel) {
 			points[filepath.ToSlash(rel)] = lines
 		}
 	}
-	return points
+	return Message{Type: Breakpoints, Breakpoints: points}
 }
 
-func (b *bridgeCommands) notify() {
+func (b *bridgeSession) notify() {
 	select {
 	case b.changed <- struct{}{}:
 	default:
 	}
 }
 
+type wireEvent struct {
+	Message
+	Frame // Older bridges put the single stopped frame at the top level.
+}
+
 func readEvents(dec *json.Decoder, project string, events Events) error {
 	for {
-		var msg struct {
-			Message
-			Frame // Older bridges put the single stopped frame at the top level.
-		}
+		var msg wireEvent
 		if err := dec.Decode(&msg); err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -222,35 +239,48 @@ func readEvents(dec *json.Decoder, project string, events Events) error {
 		}
 		switch msg.Type {
 		case Locations:
-			locations := make(map[string][]int, len(msg.Locations))
-			for file, lines := range msg.Locations {
-				if path, ok := sourcePath(project, file); ok {
-					locations[path] = lines
-				}
-			}
-			events.Loaded(locations)
+			events.Loaded(msg.resolveLocations(project))
 		case Stopped:
-			if len(msg.Frames) == 0 {
-				if msg.Source == "" || msg.Line < 1 {
-					return errors.New("script debugger stop has no frames. Rebuild the CLI and native bridge together")
-				}
-				msg.Frames = []Frame{msg.Frame}
+			stop, err := msg.resolveStop(project)
+			if err != nil {
+				return err
 			}
-			for i, frame := range msg.Frames {
-				path, ok := sourcePath(project, frame.Source)
-				if !ok {
-					return fmt.Errorf("invalid script source %q", frame.Source)
-				}
-				msg.Frames[i].Source = path
-			}
-			if msg.Reason == "" {
-				msg.Reason = "breakpoint"
-			}
-			events.Stopped(msg.Stop)
+			events.Stopped(stop)
 		default:
 			return fmt.Errorf("unexpected script debugger event %q", msg.Type)
 		}
 	}
+}
+
+// Skip unrelated location entries. A stop needs a valid path for every frame.
+func (msg *wireEvent) resolveLocations(project string) map[string][]int {
+	locations := make(map[string][]int, len(msg.Locations))
+	for file, lines := range msg.Locations {
+		if path, ok := sourcePath(project, file); ok {
+			locations[path] = lines
+		}
+	}
+	return locations
+}
+
+func (msg *wireEvent) resolveStop(project string) (Stop, error) {
+	if len(msg.Frames) == 0 {
+		if msg.Source == "" || msg.Line < 1 {
+			return Stop{}, errors.New("script debugger stop has no frames. Rebuild the CLI and native bridge together")
+		}
+		msg.Frames = []Frame{msg.Frame}
+	}
+	for i, frame := range msg.Frames {
+		path, ok := sourcePath(project, frame.Source)
+		if !ok {
+			return Stop{}, fmt.Errorf("invalid script source %q", frame.Source)
+		}
+		msg.Frames[i].Source = path
+	}
+	if msg.Reason == "" {
+		msg.Reason = "breakpoint"
+	}
+	return msg.Stop, nil
 }
 
 func sourcePath(project, wirePath string) (string, bool) {

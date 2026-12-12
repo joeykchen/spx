@@ -164,74 +164,58 @@ func (c *Client) stopReasonLocked(loc location, id uint64, current *invocation) 
 	if c.breakpoints[loc] {
 		return "breakpoint"
 	}
-	s := c.step
-	if s == nil || s.goroutine != id {
-		return ""
-	}
-	if s.command == spxdebug.StepIn {
-		if current.hasAncestorOrSelf(s.frame) || s.frame.hasAncestorOrSelf(current) {
-			return "step"
-		}
-		return ""
-	}
-	from, to := s.frame.sourceFrame(), current.sourceFrame()
-	if s.command == spxdebug.StepOver && from == to {
+	if c.step != nil && c.step.goroutine == id && c.step.reached(current) {
 		return "step"
-	}
-	// An iterator can yield back into its caller before it returns. A step
-	// over or out must wait for the origin to leave the physical stack.
-	if !current.hasAncestorOrSelf(from) {
-		for caller := from.sourceCaller(); caller != nil; caller = caller.sourceCaller() {
-			if caller.sourceFrame() == to {
-				return "step"
-			}
-		}
 	}
 	return ""
 }
 
+func (s *pause) reached(current *invocation) bool {
+	if s.command == spxdebug.StepIn {
+		return current.hasAncestorOrSelf(s.frame) || s.frame.hasAncestorOrSelf(current)
+	}
+	from, to := s.frame.sourceFrame(), current.sourceFrame()
+	if s.command == spxdebug.StepOver && from == to {
+		return true
+	}
+	// An iterator can yield back into its caller before it returns. A step
+	// over or out must wait for the origin to leave the physical stack.
+	if current.hasAncestorOrSelf(from) {
+		return false
+	}
+	for caller := from.sourceCaller(); caller != nil; caller = caller.sourceCaller() {
+		if caller.sourceFrame() == to {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) statement(site int) {
-	pos := token.Pos(site)
 	id := ixgo.GoroutineID()
 	c.mu.Lock()
 	frame := c.stacks[id]
-	if frame == nil {
-		c.mu.Unlock()
-		return
-	}
-	loc, ok := frame.fn.entries[pos]
+	loc, ok := frame.visit(token.Pos(site))
 	if !ok {
 		c.mu.Unlock()
 		return
 	}
-	frame.scopePos = pos
-	if frame.pos != pos {
-		// Keep shadowed outer bindings until their lexical scope ends.
-		for v := range frame.values {
-			if scope := v.Parent(); scope != nil && !scope.Contains(pos) {
-				delete(frame.values, v)
-			}
-		}
-		frame.pos = pos
-	}
+	// Count all waits as one suspension. Recheck the hit after every wakeup
+	// because the editor can remove the breakpoint or disconnect meanwhile.
 	reason := c.stopReasonLocked(loc, id, frame)
-	if reason == "" {
-		c.mu.Unlock()
-		return
+	if reason != "" {
+		defer engine.PauseScriptBudget()()
 	}
-	defer engine.PauseScriptBudget()()
-	for c.paused != nil {
-		// Waiting behind another stop also suspends this script. The editor
-		// may remove the pending breakpoint or disconnect in the meantime.
+	for reason != "" && c.paused != nil {
 		resume := c.paused.resume
 		c.mu.Unlock()
 		<-resume
 		c.mu.Lock()
 		reason = c.stopReasonLocked(loc, id, frame)
-		if reason == "" {
-			c.mu.Unlock()
-			return
-		}
+	}
+	if reason == "" {
+		c.mu.Unlock()
+		return
 	}
 	p := &pause{goroutine: id, frame: frame, resume: make(chan struct{})}
 	c.paused = p
@@ -239,7 +223,6 @@ func (c *Client) statement(site int) {
 	pkg := c.pkg
 	c.mu.Unlock()
 
-	msg := stopped(pkg, frame, reason)
-	_ = c.send(msg, p)
+	_ = c.send(stopped(pkg, frame, reason), p)
 	<-p.resume
 }

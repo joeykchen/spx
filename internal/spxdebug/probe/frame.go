@@ -34,9 +34,31 @@ type invocation struct {
 	receiver   any
 }
 
-func (frame *invocation) hasAncestorOrSelf(target *invocation) bool {
-	for ; frame != nil; frame = frame.caller {
-		if frame == target {
+func (f *invocation) visit(pos token.Pos) (location, bool) {
+	if f == nil {
+		return location{}, false
+	}
+	loc, ok := f.fn.entries[pos]
+	if !ok {
+		return location{}, false
+	}
+	// A call can change scopePos even when we revisit the same statement.
+	f.scopePos = pos
+	if f.pos != pos {
+		// Keep shadowed outer bindings until their lexical scope ends.
+		for v := range f.values {
+			if scope := v.Parent(); scope != nil && !scope.Contains(pos) {
+				delete(f.values, v)
+			}
+		}
+		f.pos = pos
+	}
+	return loc, true
+}
+
+func (f *invocation) hasAncestorOrSelf(target *invocation) bool {
+	for ; f != nil; f = f.caller {
+		if f == target {
 			return true
 		}
 	}
@@ -55,23 +77,25 @@ func (f *invocation) sourceFrame() *invocation {
 func (f *invocation) sourceCaller() *invocation { return f.sourceFrame().caller }
 
 func (f *invocation) observe(obj *types.Var, o observation) {
-	if obj.Name() == firstVisit {
-		if cell, ok := o.value.(*bool); ok && o.ref.IsAddr {
-			switch o.ref.X.(type) {
-			case *ssa.Alloc:
-				f.rangeCell = cell
-			case *ssa.FreeVar:
-				for caller := f.caller; caller != nil; caller = caller.caller {
-					if caller.rangeCell == cell {
-						f.rangeOwner = caller
-						break
-					}
+	switch obj.Name() {
+	case firstVisit:
+		cell, ok := o.value.(*bool)
+		if !ok || !o.ref.IsAddr {
+			return
+		}
+		switch o.ref.X.(type) {
+		case *ssa.Alloc:
+			f.rangeCell = cell
+		case *ssa.FreeVar:
+			for caller := f.caller; caller != nil; caller = caller.caller {
+				if caller.rangeCell == cell {
+					f.rangeOwner = caller
+					break
 				}
 			}
 		}
 		return
-	}
-	if obj.Name() == classReceiver {
+	case classReceiver:
 		if !o.ref.IsAddr { // the prologue reads the receiver even when a closure captured its cell
 			f.receiver = o.value
 		}

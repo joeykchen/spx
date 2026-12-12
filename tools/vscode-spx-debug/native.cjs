@@ -4,11 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 
-function registerGoHostDebugger(context, scriptSession) {
-    context.subscriptions.push(vscode.debug.registerDebugAdapterTrackerFactory('spx', {
+function registerGoHostDebugger({ subscriptions }, scriptSession) {
+    const { debug, commands } = vscode;
+    subscriptions.push(debug.registerDebugAdapterTrackerFactory('spx', {
         createDebugAdapterTracker(session) { return trackScript(scriptSession(session)); }
     }));
-    context.subscriptions.push(vscode.debug.registerDebugAdapterDescriptorFactory('spx-native', {
+    subscriptions.push(debug.registerDebugAdapterDescriptorFactory('spx-native', {
         createDebugAdapterDescriptor(session) {
             const engine = session.parentSession && availableEngine(scriptSession(session.parentSession));
             const host = engine?.host;
@@ -19,7 +20,7 @@ function registerGoHostDebugger(context, scriptSession) {
             return host.descriptor;
         }
     }));
-    context.subscriptions.push(vscode.debug.onDidTerminateDebugSession(session => {
+    subscriptions.push(debug.onDidTerminateDebugSession(session => {
         if (session.type === 'spx') {
             setEngine(scriptSession(session));
         } else if (session.type === 'spx-native' && session.parentSession) {
@@ -30,80 +31,88 @@ function registerGoHostDebugger(context, scriptSession) {
             }
         }
     }));
-    context.subscriptions.push(vscode.commands.registerCommand('spxDebug.attachGoHost', async () => {
-        const active = vscode.debug.activeDebugSession;
-        const parent = active?.type === 'spx-native' ? active.parentSession : active;
-        if (parent?.type !== 'spx') {
-            return vscode.window.showInformationMessage('Start or select an SPX script debug session first.');
+    subscriptions.push(commands.registerCommand('spxDebug.attachGoHost', () => attachGoHost(scriptSession)));
+}
+
+async function attachGoHost(scriptSession) {
+    const active = vscode.debug.activeDebugSession;
+    const parent = active?.type === 'spx-native' ? active.parentSession : active;
+    if (parent?.type !== 'spx') {
+        return vscode.window.showInformationMessage('Start or select an SPX script debug session first.');
+    }
+    const script = scriptSession(parent);
+    const engine = availableEngine(script);
+    if (!engine) {
+        return vscode.window.showInformationMessage('Start a local SPX game with debugging enabled before attaching to its Go host.');
+    }
+    if (engine.host) {
+        return vscode.window.showInformationMessage('The Go host debugger is already attached or starting.');
+    }
+    const settings = vscode.workspace.getConfiguration('spxDebug', script.folder?.uri);
+    const host = nativeAdapter(settings, engine);
+    engine.host = host;
+    let started = false;
+    try {
+        started = await vscode.debug.startDebugging(script.folder, {
+            type: 'spx-native', name: 'SPX: Go Host', request: 'attach', pid: engine.pid,
+            mode: host.mode, guessSubstitutePath: host.mode === 'remote' ? guessSubstitutePath(script.folder) : undefined
+        }, { parentSession: parent, compact: false });
+        // A restart may have invalidated the PID while the debugger was attaching.
+        if (started && (host.stopping || availableEngine(script)?.host !== host)) {
+            await detach(script, host);
+            return false;
         }
-        const script = scriptSession(parent);
-        const engine = availableEngine(script);
-        if (!engine) {
-            return vscode.window.showInformationMessage('Start a local SPX game with debugging enabled before attaching to its Go host.');
-        }
-        if (engine.host) {
-            return vscode.window.showInformationMessage('The Go host debugger is already attached or starting.');
-        }
-        const settings = vscode.workspace.getConfiguration('spxDebug', script.folder?.uri);
-        const host = nativeAdapter(settings, engine);
-        engine.host = host;
-        let started = false;
-        try {
-            started = await vscode.debug.startDebugging(script.folder, {
-                type: 'spx-native', name: 'SPX: Go Host', request: 'attach', pid: engine.pid,
-                mode: host.mode, guessSubstitutePath: host.mode === 'remote' ? guessSubstitutePath(script.folder) : undefined
-            }, { parentSession: parent, compact: false });
-            // A restart may have invalidated the PID while the debugger was attaching.
-            if (started && (host.stopping || availableEngine(script)?.host !== host)) {
-                await detach(script, host);
-                return false;
-            }
-            return started;
-        } finally {
-            if (!started && engine.host === host) engine.host = undefined;
-        }
-    }));
+        return started;
+    } finally {
+        if (!started && engine.host === host) engine.host = undefined;
+    }
 }
 
 function availableEngine(script) {
     return script.closing.size === 0 ? script.engine : undefined;
 }
 
+// Return true only for a successful restart. An accepted terminate or
+// disconnect keeps the host unavailable while the adapter shuts down.
+function recordCloseResponse(closing, { request_seq: seq, command, success }) {
+    const request = closing.get(seq);
+    if (!request || request.command !== command) return false;
+    if (success && command !== 'restart') {
+        request.acknowledged = true;
+        return false;
+    }
+    closing.delete(seq);
+    return success;
+}
+
+function clearTerminations(closing, restartSeq) {
+    for (const [seq, request] of closing) {
+        // A terminated event can precede the response to a later terminate.
+        const ended = restartSeq === undefined ? request.acknowledged : seq < restartSeq;
+        if (request.command === 'terminate' && ended) closing.delete(seq);
+    }
+}
+
 // Each process event identifies a new engine, even when the editor session is reused.
 function trackScript(script) {
-    function clearTerminations(restartSeq) {
-        for (const [seq, request] of script.closing) {
-            // A terminated event can precede the response to a later terminate.
-            const ended = restartSeq === undefined ? request.acknowledged : seq < restartSeq;
-            if (request.command === 'terminate' && ended) script.closing.delete(seq);
-        }
-    }
+    const { closing } = script;
     return {
-        onWillReceiveMessage(msg) {
-            if (msg.type === 'request' && ['restart', 'disconnect', 'terminate'].includes(msg.command)) {
-                // Release an attached host before the adapter waits for the game.
-                // A rejected restart keeps the same engine and can attach again.
-                script.closing.set(msg.seq, { command: msg.command, acknowledged: false });
-                detach(script, script.engine?.host);
-            }
+        onWillReceiveMessage({ type, command, seq }) {
+            if (type !== 'request' || !['restart', 'disconnect', 'terminate'].includes(command)) return;
+            // Release the host before the adapter waits for the game. A rejected
+            // restart keeps the same engine and can attach again.
+            closing.set(seq, { command, acknowledged: false });
+            detach(script, script.engine?.host);
         },
         onDidSendMessage(msg) {
             if (msg.type === 'response') {
-                const request = script.closing.get(msg.request_seq);
-                if (!request || request.command !== msg.command) return;
-                if (msg.success && msg.command !== 'restart') {
-                    request.acknowledged = true;
-                    return;
-                }
-                script.closing.delete(msg.request_seq);
-                if (msg.success) {
-                    // Restart can reap the old engine without sending its terminated event.
-                    setEngine(script);
-                    clearTerminations(msg.request_seq);
-                }
+                if (!recordCloseResponse(closing, msg)) return;
+                // Restart can reap the old engine without sending its terminated event.
+                setEngine(script);
+                clearTerminations(closing, msg.request_seq);
             } else if (msg.type === 'event' && ['process', 'exited', 'terminated'].includes(msg.event)) {
                 setEngine(script, msg.event === 'process' ? localEngine(msg.body) : undefined);
-                if (msg.event === 'terminated') clearTerminations();
+                if (msg.event === 'terminated') clearTerminations(closing);
             }
         },
         onExit() { setEngine(script); }
@@ -126,6 +135,15 @@ function setEngine(script, engine) {
     const host = script.engine?.host;
     script.engine = engine;
     detach(script, host);
+}
+
+// Run Without Debugging still reports a local process for the editor.
+function localEngine(body) {
+    const { systemProcessId: pid, isLocalProcess, spxGoHostDebuggable, spxGoHostSocket } = body ?? {};
+    if (spxGoHostDebuggable === false || isLocalProcess !== true || !Number.isSafeInteger(pid) || pid <= 0) return;
+    const socket = typeof spxGoHostSocket === 'string' && path.isAbsolute(spxGoHostSocket)
+        ? spxGoHostSocket : undefined;
+    return { pid, socket };
 }
 
 function findExecutable(command) {
@@ -177,7 +195,7 @@ function windowsGoAdapter(settings) {
     return new vscode.DebugAdapterExecutable(executable, args);
 }
 
-function guessSubstitutePath(folder) {
+function goSourceDirectories(folder) {
     // Preserve the editor's spelling: a workspace may be a symlink or another
     // checkout of the module whose build path is recorded in the Go DWARF.
     const folders = vscode.workspace.workspaceFolders ?? [];
@@ -196,19 +214,21 @@ function guessSubstitutePath(folder) {
     }
     dirs.push(...otherDirs);
     if (folder && isHostPath(folder.uri)) dirs.push(folder.uri.fsPath);
-    for (const f of folders) if (isHostPath(f.uri)) dirs.push(f.uri.fsPath);
+    for (const { uri } of folders) if (isHostPath(uri)) dirs.push(uri.fsPath);
+    return dirs;
+}
 
+function guessSubstitutePath(folder) {
     const modules = Object.create(null);
     const seen = new Set();
-    for (let dir of dirs) {
-        while (!seen.has(dir)) {
+    for (const start of goSourceDirectories(folder)) {
+        for (let dir = start; !seen.has(dir); dir = path.dirname(dir)) {
             seen.add(dir);
             let manifest;
             try {
                 manifest = fs.readFileSync(path.join(dir, 'go.mod'), 'utf8');
             } catch (err) {
                 if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') break;
-                dir = path.dirname(dir);
                 continue;
             }
             const module = /^[ \t]*module[ \t]+(?:"([^"\r\n]+)"|([^\s"]+))/m.exec(manifest);
@@ -245,15 +265,6 @@ function nativeAdapter(settings, engine) {
         throw new Error('Could not find spxgodebug next to spx. Run SPX_GO_DEBUG=1 make install and set spxDebug.executable to the installed CLI in User Settings.');
     }
     return { descriptor: new vscode.DebugAdapterExecutable('lldb-dap') };
-}
-
-// Run Without Debugging still reports a local process for the editor.
-function localEngine(body) {
-    const { systemProcessId: pid, isLocalProcess, spxGoHostDebuggable, spxGoHostSocket } = body ?? {};
-    if (spxGoHostDebuggable === false || isLocalProcess !== true || !Number.isSafeInteger(pid) || pid <= 0) return;
-    const socket = typeof spxGoHostSocket === 'string' && path.isAbsolute(spxGoHostSocket)
-        ? spxGoHostSocket : undefined;
-    return { pid, socket };
 }
 
 module.exports = { registerGoHostDebugger };

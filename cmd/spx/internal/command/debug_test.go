@@ -65,13 +65,9 @@ func TestMissingProjectRejectsDAPStart(t *testing.T) {
 				if diagnostic := client.ReadSuccess().(*dap.OutputEvent).Body; diagnostic.Category != "stderr" || !strings.Contains(diagnostic.Output, missing) {
 					t.Fatalf("startup diagnostic = %+v", diagnostic)
 				}
-				if code := client.ReadSuccess().(*dap.ExitedEvent).Body.ExitCode; code != 1 {
-					t.Fatalf("DAP exit code = %d, want 1", code)
-				}
-				_ = client.ReadSuccess().(*dap.TerminatedEvent)
+				client.ExpectExit(1)
 			}
-			client.Send("disconnect", nil)
-			_ = client.ReadSuccess().(*dap.DisconnectResponse)
+			client.Disconnect(nil)
 			if err := <-done; (err != nil) != (mode == "attach") {
 				t.Fatalf("terminal result = %v", err)
 			}

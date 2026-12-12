@@ -5,6 +5,7 @@
 package command
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -26,6 +28,8 @@ import (
 	"github.com/goplus/spx/v4/internal/spxdebug/adapter"
 	"github.com/goplus/spx/v4/internal/spxdebug/debugtest"
 )
+
+const lifecycleVersion = "test-debug-lifecycle"
 
 // Control actions and acknowledgments for the debugbridge test game.
 const (
@@ -58,9 +62,8 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 		}
 	})
 
-	const version = "test-debug-lifecycle"
 	bin := t.TempDir()
-	names, err := launchpack.RuntimeNamesFor(version, runtime.GOOS, runtime.GOARCH)
+	names, err := launchpack.RuntimeNamesFor(lifecycleVersion, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +74,55 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build game fixture: %v\n%s", err, out)
 	}
+
+	testGameExits(t, bin)
+	t.Run("engine exits before bridge hello", func(t *testing.T) {
+		game := startLifecycleGame(t, bin, "attach", nil, false)
+		game.command(exitWith23)
+		output := game.ReadSuccess().(*dap.OutputEvent).Body
+		if output.Category != "stderr" || !strings.Contains(output.Output, "engine exited before connecting the script debugger") {
+			t.Fatalf("missing bridge startup diagnostic: %+v", output)
+		}
+		game.ExpectExit(23)
+		game.Disconnect(nil)
+		game.expectTerminalExit(23)
+	})
+
+	t.Run("detach after bridge EOF", func(t *testing.T) {
+		game := startLifecycleGame(t, bin, "attach", nil, true)
+		game.Continue(1)
+		game.command(loseBridge)
+		// The probe resumed, then received EOF back from the adapter.
+		var ack [2]byte
+		if _, err := io.ReadFull(game.control, ack[:]); err != nil || ack != [2]byte{resumedAfterDetach, loseBridge} {
+			t.Fatalf("bridge shutdown: %q, %v", ack, err)
+		}
+		game.Disconnect(nil)
+		if _, err := game.ReadByte(); !errors.Is(err, io.EOF) {
+			t.Fatalf("editor output after detach: %v", err)
+		}
+		game.command(exitWith23)
+		game.expectTerminalExit(23)
+	})
+
+	t.Run("run without debugging", func(t *testing.T) { testRunWithoutDebugging(t, bin) })
+	testEditorDisconnects(t, bin)
+	t.Run("overlapping games use independent bridges", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Chdir(t.TempDir())
+			t.Setenv("TMPDIR", "./.")
+		}
+		game := startLifecycleGame(t, bin, "attach", nil, true)
+		game.Disconnect(nil)
+		game.expectDetached(resumedAfterDetach)
+		game.testOverlappingGame(names.Bridge)
+		game.command(releaseGame)
+		game.expectTerminalExit(0)
+	})
+}
+
+func testGameExits(t *testing.T, bin string) {
+	t.Helper()
 	// These games exit while the editor is still connected.
 	for _, tc := range []struct {
 		name, request         string
@@ -92,9 +144,8 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 			if tc.gameCommand == sendSIGTERM && runtime.GOOS == "windows" {
 				t.Skip("POSIX signal exit status")
 			}
-			game := startLifecycleGame(t, bin, version, tc.request, nil, true)
-			game.Send("continue", dap.ContinueArguments{ThreadId: 1})
-			_ = game.ReadSuccess().(*dap.ContinueResponse)
+			game := startLifecycleGame(t, bin, tc.request, nil, true)
+			game.Continue(1)
 			if tc.gameCommand == sendSIGTERM {
 				engine, err := os.FindProcess(game.pid)
 				if err != nil {
@@ -138,95 +189,63 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 			if tc.gameCommand == writeOutput && (output["stdout"] != "game stdout\uFFFD" || output["stderr"] != "game stderr") {
 				t.Fatalf("engine output categories: %q", output)
 			}
-			game.Send("disconnect", nil)
-			_ = game.ReadSuccess().(*dap.DisconnectResponse)
-			game.expectExit(tc.terminalCode)
+			game.Disconnect(nil)
+			game.expectTerminalExit(tc.terminalCode)
 		})
 	}
+}
 
-	t.Run("engine exits before bridge hello", func(t *testing.T) {
-		game := startLifecycleGame(t, bin, version, "attach", nil, false)
-		game.command(exitWith23)
-		output := game.ReadSuccess().(*dap.OutputEvent).Body
-		if output.Category != "stderr" || !strings.Contains(output.Output, "engine exited before connecting the script debugger") {
-			t.Fatalf("missing bridge startup diagnostic: %+v", output)
-		}
-		if code := game.ReadSuccess().(*dap.ExitedEvent).Body.ExitCode; code != 23 {
-			t.Fatalf("engine exit = %d, want 23", code)
-		}
-		_ = game.ReadSuccess().(*dap.TerminatedEvent)
-		game.Send("disconnect", nil)
-		_ = game.ReadSuccess().(*dap.DisconnectResponse)
-		game.expectExit(23)
-	})
-
-	t.Run("detach after bridge EOF", func(t *testing.T) {
-		game := startLifecycleGame(t, bin, version, "attach", nil, true)
-		game.Send("continue", dap.ContinueArguments{ThreadId: 1})
-		_ = game.ReadSuccess().(*dap.ContinueResponse)
-		game.command(loseBridge)
-		// The probe resumed, then received EOF back from the adapter.
-		var ack [2]byte
-		if _, err := io.ReadFull(game.control, ack[:]); err != nil || ack != [2]byte{resumedAfterDetach, loseBridge} {
-			t.Fatalf("bridge shutdown: %q, %v", ack, err)
-		}
-		game.Send("disconnect", nil)
-		_ = game.ReadSuccess().(*dap.DisconnectResponse)
-		if _, err := game.ReadByte(); !errors.Is(err, io.EOF) {
-			t.Fatalf("editor output after detach: %v", err)
-		}
-		game.command(exitWith23)
-		game.expectExit(23)
-	})
-
-	t.Run("run without debugging", func(t *testing.T) {
-		// Nested invocations can inherit a different game's debugger environment.
-		t.Setenv(spxdebug.AddrEnv, "127.0.0.1:1")
-		t.Setenv(spxdebug.TokenEnv, "outer-game")
-		g := startLifecycleGame(t, bin, version, "launch", map[string]bool{"noDebug": true}, false)
-		for run := 0; run < 2; run++ {
-			if run == 1 {
-				g.Send("restart", nil) // Inherit noDebug.
-				_ = g.ReadSuccess().(*dap.RestartResponse)
-				g.readProcess()
-			}
-			g.command(releaseGame)
-			text := make(map[string]string)
-			for !strings.Contains(text["stdout"], "\n") || !strings.Contains(text["stderr"], "\n") {
-				msg := g.ReadSuccess()
-				output, ok := msg.(*dap.OutputEvent)
-				if !ok {
-					t.Fatalf("run without debugging produced %T while waiting for engine output", msg)
-				}
-				text[output.Body.Category] += output.Body.Output
-			}
-			if text["stdout"] != fmt.Sprintln(g.pid) || text["stderr"] != "plain game\n" {
-				t.Fatalf("plain engine PID %d, output %q", g.pid, text)
-			}
-			if run == 0 {
-				g.command(exitWith23)
-				_ = g.ReadSuccess().(*dap.OutputEvent) // The exit-status diagnostic.
-				if code := g.ReadSuccess().(*dap.ExitedEvent).Body.ExitCode; code != 23 {
-					t.Fatalf("plain engine exit = %d, want 23", code)
-				}
-				_ = g.ReadSuccess().(*dap.TerminatedEvent)
-			}
-		}
-		// Cancel the live plain game and explicitly re-enable debugging.
-		dir := g.dir
-		g.Send("restart", map[string]any{"arguments": map[string]bool{"noDebug": false}})
+func testRunWithoutDebugging(t *testing.T, bin string) {
+	t.Helper()
+	// Nested invocations can inherit a different game's debugger environment.
+	t.Setenv(spxdebug.AddrEnv, "127.0.0.1:1")
+	t.Setenv(spxdebug.TokenEnv, "outer-game")
+	g := startLifecycleGame(t, bin, "launch", map[string]bool{"noDebug": true}, false)
+	restart := func(args any) {
+		t.Helper()
+		g.Send("restart", args)
 		_ = g.ReadSuccess().(*dap.RestartResponse)
 		g.readProcess()
-		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("restarted before the old game was cleaned up: %s (%v)", dir, err)
-		}
-		g.command(releaseGame)
-		_ = g.ReadSuccess().(*dap.StoppedEvent)
-		g.Send("disconnect", nil)
-		_ = g.ReadSuccess().(*dap.DisconnectResponse)
-		g.expectExit(0)
-	})
+	}
 
+	g.expectPlainOutput()
+	g.command(exitWith23)
+	_ = g.ReadSuccess().(*dap.OutputEvent) // The exit-status diagnostic.
+	g.ExpectExit(23)
+	restart(nil) // Inherit noDebug.
+	g.expectPlainOutput()
+
+	// Cancel the live plain game and explicitly re-enable debugging.
+	dir := g.dir
+	restart(map[string]any{"arguments": map[string]bool{"noDebug": false}})
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restarted before the old game was cleaned up: %s (%v)", dir, err)
+	}
+	g.command(releaseGame)
+	_ = g.ReadSuccess().(*dap.StoppedEvent)
+	g.Disconnect(nil)
+	g.expectTerminalExit(0)
+}
+
+func (g *lifecycleGame) expectPlainOutput() {
+	g.t.Helper()
+	g.command(releaseGame)
+	text := make(map[string]string)
+	for !strings.Contains(text["stdout"], "\n") || !strings.Contains(text["stderr"], "\n") {
+		msg := g.ReadSuccess()
+		output, ok := msg.(*dap.OutputEvent)
+		if !ok {
+			g.t.Fatalf("run without debugging produced %T while waiting for engine output", msg)
+		}
+		text[output.Body.Category] += output.Body.Output
+	}
+	if text["stdout"] != fmt.Sprintln(g.pid) || text["stderr"] != "plain game\n" {
+		g.t.Fatalf("plain engine PID %d, output %q", g.pid, text)
+	}
+}
+
+func testEditorDisconnects(t *testing.T, bin string) {
+	t.Helper()
 	killedCode := 137 // os/exec kills a canceled child with SIGKILL.
 	if runtime.GOOS == "windows" {
 		killedCode = 1 // os.Process.Kill uses TerminateProcess with exit code 1.
@@ -250,21 +269,21 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 		{"detach then exit", "attach", "disconnect", nil, resumedAfterDetach, exitWith23, 23},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			game := startLifecycleGame(t, bin, version, tc.request, nil, tc.marker != detachedBeforeHello)
-			if tc.action == "EOF" {
+			game := startLifecycleGame(t, bin, tc.request, nil, tc.marker != detachedBeforeHello)
+			switch tc.action {
+			case "EOF":
 				game.editor.Close()
-			} else {
-				if tc.action == "terminate" {
-					game.Send("terminate", nil)
-					_ = game.ReadSuccess().(*dap.TerminateResponse)
-					for {
-						if _, ended := game.ReadSuccess().(*dap.TerminatedEvent); ended {
-							break
-						}
+			case "terminate":
+				game.Send("terminate", nil)
+				_ = game.ReadSuccess().(*dap.TerminateResponse)
+				for {
+					if _, ended := game.ReadSuccess().(*dap.TerminatedEvent); ended {
+						break
 					}
 				}
-				game.Send("disconnect", tc.args)
-				_ = game.ReadSuccess().(*dap.DisconnectResponse)
+				game.Disconnect(nil)
+			case "disconnect":
+				game.Disconnect(tc.args)
 			}
 			if tc.marker != 0 {
 				game.expectDetached(tc.marker)
@@ -274,23 +293,9 @@ func TestTerminalDebugLifecycle(t *testing.T) {
 					game.command(tc.finish)
 				}
 			}
-			game.expectExit(tc.terminalCode)
+			game.expectTerminalExit(tc.terminalCode)
 		})
 	}
-
-	t.Run("overlapping games use independent bridges", func(t *testing.T) {
-		if runtime.GOOS != "windows" {
-			t.Chdir(t.TempDir())
-			t.Setenv("TMPDIR", "./.")
-		}
-		game := startLifecycleGame(t, bin, version, "attach", nil, true)
-		game.Send("disconnect", nil)
-		_ = game.ReadSuccess().(*dap.DisconnectResponse)
-		game.expectDetached(resumedAfterDetach)
-		game.testOverlappingGame(names.Bridge)
-		game.command(releaseGame)
-		game.expectExit(0)
-	})
 }
 
 type lifecycleGame struct {
@@ -306,7 +311,7 @@ type lifecycleGame struct {
 	done      chan error
 }
 
-func startLifecycleGame(t *testing.T, bin, version, request string, args any, pause bool) *lifecycleGame {
+func startLifecycleGame(t *testing.T, bin, request string, args any, pause bool) *lifecycleGame {
 	t.Helper()
 	games, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -318,7 +323,7 @@ func startLifecycleGame(t *testing.T, bin, version, request string, args any, pa
 	t.Setenv("SPX_TEST_GAME_CONTROL", games.Addr().String())
 	root := t.TempDir()
 	mustWriteAssetIndex(t, root)
-	cmd := &CmdTool{GoBinPath: bin, TargetDir: root, Version: version, Args: ExtraArgs{ScriptDebug: request == "attach"}}
+	cmd := &CmdTool{GoBinPath: bin, TargetDir: root, Version: lifecycleVersion, Args: ExtraArgs{ScriptDebug: request == "attach"}}
 	// Stdio launch and terminal attach must both close editor output while
 	// the detached session is still waiting for the game.
 	in, editorWrite := net.Pipe()
@@ -398,7 +403,7 @@ func (g *lifecycleGame) expectDetached(want byte) {
 	}
 }
 
-func (g *lifecycleGame) expectExit(want int) {
+func (g *lifecycleGame) expectTerminalExit(want int) {
 	g.t.Helper()
 	select {
 	case err := <-g.done:
@@ -532,4 +537,178 @@ func TestDebugGameStartupErrors(t *testing.T) {
 			t.Fatalf("invalid engine with noDebug=%t: got %v, want an error starting %s", noDebug, err, names.Engine)
 		}
 	}
+}
+
+func TestDebugSignalContext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot send a POSIX SIGTERM to the test process")
+	}
+	// Keep a missing subscription from terminating the test runner.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGTERM)
+	defer signal.Stop(guard)
+	ctx, stop := debugSignalContext()
+	defer stop()
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Release()
+	if err := process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the adapter did not cancel its engine context on SIGTERM")
+	}
+}
+
+func TestDebugStdio(t *testing.T) {
+	in, requests, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer requests.Close()
+	responses, out, err := os.Pipe()
+	if err != nil {
+		in.Close()
+		t.Fatal(err)
+	}
+	defer responses.Close()
+
+	stdin, stdout := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = in, out
+	defer func() { os.Stdin, os.Stdout = stdin, stdout }()
+	client := debugtest.NewDAPClient(t, requests, responses)
+	seq := client.Send("disconnect", nil)
+	if err := (&CmdTool{Args: ExtraArgs{Path: t.TempDir()}}).runDebugAdapter(); err != nil {
+		t.Fatal(err)
+	}
+	if res := client.ReadSuccess().(*dap.DisconnectResponse); res.RequestSeq != seq {
+		t.Fatalf("disconnect reply = %+v", res)
+	}
+}
+
+func TestDebugAttach(t *testing.T) {
+	occupied, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	cmd := CmdTool{Args: ExtraArgs{ScriptDebug: true, DebugPort: occupied.Addr().(*net.TCPAddr).Port}}
+	if err := cmd.runDebugAdapter(); err == nil {
+		t.Fatal("opened a second listener on the occupied debug port")
+	}
+	cmd.Args.DebugPort = 0
+	t.Run("cannot write pairing code", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		reader, status := io.Pipe()
+		reader.Close()
+		defer status.Close()
+		if err := cmd.serveDebugAttach(ctx, status); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("pairing code write failure: %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name             string
+		openEditor, pair bool
+	}{
+		{"pair and disconnect", true, true},
+		{"cancel listener", false, false},
+		{"cancel during pairing", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			r, w := io.Pipe()
+			defer r.Close()
+			defer w.Close()
+			done := make(chan error, 1)
+			go func() {
+				err := cmd.serveDebugAttach(ctx, w)
+				w.CloseWithError(err)
+				done <- err
+			}()
+			addr, token := readPairingCode(t, r)
+			if tc.openEditor {
+				_ = dialTestEditor(t, addr) // An initialized editor without a credential still has no claim.
+			}
+			if !tc.pair {
+				cancel()
+				if err := <-done; !errors.Is(err, net.ErrClosed) {
+					t.Fatalf("canceled attach = %v", err)
+				}
+				return
+			}
+			for _, req := range []struct {
+				command string
+				args    any
+				want    string
+			}{
+				{"setBreakpoints", nil, "pairing code"},
+				{"attach", nil, "pairing code"},
+				{"attach", map[string]string{"pairingToken": "wrong"}, "pairing code"},
+				{"attach", map[string]string{"pairingToken": token, "headless": "true"}, "headless"},
+			} {
+				client := dialTestEditor(t, addr)
+				client.Send(req.command, req.args)
+				if res := client.ReadMessage().(dap.ResponseMessage).GetResponse(); res.Success || !strings.Contains(strings.ToLower(res.Message), req.want) {
+					t.Fatalf("pairing rejection = %+v", res)
+				}
+			}
+			client := dialTestEditor(t, addr)
+			client.Send("attach", map[string]string{"pairingToken": token})
+			_ = client.ReadSuccess().(*dap.InitializedEvent)
+			if other, err := net.DialTimeout("tcp4", addr, time.Second); err == nil {
+				other.Close()
+				t.Fatal("paired listener accepted another editor")
+			}
+			seq := client.Send("disconnect", nil)
+			_ = client.ReadMessage().(*dap.ErrorResponse) // The pending attach never started its game.
+			if res := client.ReadSuccess().(*dap.DisconnectResponse); res.RequestSeq != seq {
+				t.Fatalf("disconnect reply = %+v", res)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func readPairingCode(t *testing.T, r io.Reader) (string, string) {
+	t.Helper()
+	status := bufio.NewReader(r)
+	line, err := status.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var addr string
+	if _, err := fmt.Sscanf(line, "Waiting for an SPX debugger at %s", &addr); err != nil {
+		t.Fatal(line, err)
+	}
+	code, err := status.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, token, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(code), "Pairing code: "), "/")
+	if !ok || token == "" || addr != net.JoinHostPort("127.0.0.1", port) {
+		t.Fatal("missing pairing code for the listening port")
+	}
+	return addr, token
+}
+
+func dialTestEditor(t *testing.T, addr string) *debugtest.DAPClient {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp4", addr, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	client := debugtest.NewDAPClient(t, conn, conn)
+	client.Send("initialize", nil)
+	_ = client.ReadSuccess().(*dap.InitializeResponse)
+	return client
 }
