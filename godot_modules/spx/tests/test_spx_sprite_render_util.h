@@ -35,6 +35,7 @@
 #include "../spx_collision_debug_overlay.h"
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "../spx_engine.h"
+#include "../spx_image_texture.h"
 #include "../spx_pixel_query.h"
 #include "../spx_res_mgr.h"
 #include "../spx_sprite.h"
@@ -539,6 +540,43 @@ TEST_CASE("[SceneTree][SPX] Color sensing filters the source and excludes it fro
 	CHECK_FALSE(fixture.sprites->check_collision_by_colors(id, Color(1, 0, 0), Color(0, 0, 1), 0.01, 1.0));
 	other->hide();
 	CHECK_FALSE(fixture.sprites->check_collision_by_color(id, Color(0, 0, 1), 0.01, 0.99));
+}
+
+TEST_CASE("[SceneTree][SPX] Color sensing reads a shared costume once per query") {
+	class CountingTexture : public SpxImageTexture {
+	public:
+		mutable int reads = 0;
+
+		Ref<Image> get_image() const override {
+			reads++;
+			return SpxImageTexture::get_image();
+		}
+	};
+
+	VisualFixture fixture;
+	Ref<CountingTexture> texture;
+	texture.instantiate();
+	const Ref<Image> image = Image::create_empty(8, 6, false, Image::FORMAT_RGBA8);
+	image->fill(Color(1, 0, 0));
+	SpxImageTexture::replace_image(texture, image);
+	Ref<SpriteFrames> frames;
+	frames.instantiate();
+	frames->add_frame("default", texture);
+	SpxSprite *self = fixture.create_sprite();
+	self->get_anim2d()->set_sprite_frames(frames);
+	for (int i = 0; i < 15; i++) {
+		fixture.create_sprite()->get_anim2d()->set_sprite_frames(frames);
+	}
+
+	texture->reads = 0;
+	CHECK(fixture.sprites->check_collision_by_color(self->get_gid(), Color(1, 0, 0), 0.01, 0.99));
+	CHECK(texture->reads == 1);
+
+	image->fill(Color(0, 0, 1));
+	SpxImageTexture::replace_image(texture, image);
+	texture->reads = 0;
+	CHECK(fixture.sprites->check_collision_by_colors(self->get_gid(), Color(0, 0, 1), Color(0, 0, 1), 0.01, 0.99));
+	CHECK(texture->reads == 1);
 }
 
 TEST_CASE("[SceneTree][SPX] Color sensing honors the configured color threshold") {

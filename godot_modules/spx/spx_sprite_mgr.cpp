@@ -198,9 +198,11 @@ void SpxSpriteMgr::_apply_transform(SpxSprite *sprite, GdVec2 pos, GdFloat rot, 
 GdBool SpxSpriteMgr::_check_scene_color_collision(GdObj obj, ColorMatchFunc self_matches, ColorMatchFunc scene_matches) {
 	SPX_REQUIRE_SPRITE_RETURN(false)
 
+	// Clones often share a costume. Keep image snapshots local to this query.
+	SpxPixelQuery::ImageCache image_cache;
 	Snapshot self_query;
 	// Scratch uses the caller's silhouette/color as the query mask even when ghosted or hidden.
-	if (!capture_sprite_pixels(*sprite, self_query, false, false) || !SpxPixelQuery::load_image(self_query)) {
+	if (!capture_sprite_pixels(*sprite, self_query, false, false) || !SpxPixelQuery::load_image(self_query, &image_cache)) {
 		return false;
 	}
 	std::vector<Layer> scene_queries;
@@ -218,7 +220,7 @@ GdBool SpxSpriteMgr::_check_scene_color_collision(GdObj obj, ColorMatchFunc self
 		if (!SpxPixelQuery::overlap(self_query.bounds, query.pixel_query.bounds, SENSING_POINT_MODE).has_area()) {
 			continue;
 		}
-		if (!SpxPixelQuery::load_image(query.pixel_query)) {
+		if (!SpxPixelQuery::load_image(query.pixel_query, &image_cache)) {
 			continue;
 		}
 
