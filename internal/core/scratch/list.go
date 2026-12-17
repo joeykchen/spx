@@ -141,7 +141,14 @@ func (p *List) At(index int) Value {
 // IndexOf returns the zero-based position of the first occurrence of v in the list.
 // Returns ListInvalid (-1) if v is not found.
 func (p *List) IndexOf(v any) int {
+	n, direct := smallInteger(UnwrapValue(v))
 	for i, item := range p.data {
+		if x, ok := item.(int); ok && direct {
+			if x == n {
+				return i
+			}
+			continue
+		}
 		if Equal(item, v) {
 			return i
 		}

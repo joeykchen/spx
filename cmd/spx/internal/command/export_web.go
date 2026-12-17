@@ -132,9 +132,25 @@ func (cmd *CmdTool) buildWebBundle(mode string) error {
 		return err
 	}
 
-	ispxWebDir, err := cmd.getIspxWebDir()
-	if err != nil {
-		return err
+	var ispxWebDir, wasm, wasmExecPath string
+	if cmd.ixrun.spx != "" {
+		root, err := canonicalDirectory(cmd.ixrun.spx)
+		if err != nil {
+			return fmt.Errorf("locate SPX checkout: %w", err)
+		}
+		wasm, err = ixWebHost(root, nil, true)
+		if err != nil {
+			return err
+		}
+		ispxWebDir = filepath.Join(root, "cmd", "ispx", "web")
+		wasmExecPath = ixRunner(wasm)
+		logInfof("Using ixgo2 Web runtime from %s", wasm)
+	} else {
+		var err error
+		ispxWebDir, err = cmd.getIspxWebDir()
+		if err != nil {
+			return err
+		}
 	}
 	if err := fileutil.CopyDir(ispxWebDir, cmd.WebDir); err != nil {
 		return fmt.Errorf("failed to copy interpreter web runtime from %s: %w", ispxWebDir, err)
@@ -144,19 +160,24 @@ func (cmd *CmdTool) buildWebBundle(mode string) error {
 		return err
 	}
 
-	output, err := util.OutputCommand(util.CommandOptions{Dir: cmd.TargetDir}, "go", "env", "GOROOT")
-	if err != nil {
-		return fmt.Errorf("failed to get GOROOT: %w", err)
+	if wasmExecPath == "" {
+		output, err := util.OutputCommand(util.CommandOptions{Dir: cmd.TargetDir}, "go", "env", "GOROOT")
+		if err != nil {
+			return fmt.Errorf("failed to get GOROOT: %w", err)
+		}
+		wasmExecPath = filepath.Join(strings.TrimSpace(string(output)), "lib", "wasm", "wasm_exec.js")
 	}
-	goroot := strings.TrimSpace(string(output))
-	wasmExecPath := filepath.Join(goroot, "lib", "wasm", "wasm_exec.js")
 	if err := fileutil.CopyFile(wasmExecPath, filepath.Join(cmd.WebDir, "go.wasm.exec.js")); err != nil {
 		return fmt.Errorf("failed to copy wasm_exec.js: %w", err)
 	}
 	if err := pack.PackProject(cmd.TargetDir, filepath.Join(cmd.WebDir, "game.zip")); err != nil {
 		return err
 	}
-	if err := cmd.writeWebLogicAssets(mode); err != nil {
+	if wasm != "" {
+		if err := cmd.copyWebWasm(wasm, false); err != nil {
+			return err
+		}
+	} else if err := cmd.writeWebLogicAssets(mode); err != nil {
 		return err
 	}
 	switch mode {
@@ -191,14 +212,16 @@ func renameWebEntryPage(dir string) error {
 }
 
 func (cmd *CmdTool) writeWebLogicAssets(mode string) error {
+	return cmd.copyWebWasm(filepath.Join(cmd.GoBinPath, "ispx.wasm"), mode != webMinigameMode)
+}
+
+func (cmd *CmdTool) copyWebWasm(wasmPath string, compressed bool) error {
 	wasmDstPath := filepath.Join(cmd.WebDir, "ispx.wasm")
-	wasmPath := filepath.Join(cmd.GoBinPath, "ispx.wasm")
 	wasmBrPath := wasmPath + ".br"
 	if err := fileutil.CopyFile(wasmPath, wasmDstPath); err != nil {
 		return fmt.Errorf("failed to copy interpreter wasm from %s: %w", wasmPath, err)
 	}
-	// Minigame exports either use raw wasm or recompress it during preparation.
-	if mode != webMinigameMode && util.IsFileExist(wasmBrPath) {
+	if compressed && util.IsFileExist(wasmBrPath) {
 		if err := fileutil.CopyFile(wasmBrPath, wasmDstPath+".br"); err != nil {
 			return fmt.Errorf("failed to copy compressed ispx wasm from %s: %w", wasmBrPath, err)
 		}

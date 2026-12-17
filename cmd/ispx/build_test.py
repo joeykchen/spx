@@ -18,6 +18,9 @@ class InterpreterBuildTest(unittest.TestCase):
         (self.module / "ai").mkdir(parents=True)
         self.script = self.module / "build.sh"
         self.script.write_text(Path(__file__).with_name("build.sh").read_text(encoding="utf-8"), encoding="utf-8")
+        helper = Path("tools/ixgo2/workspace.sh")
+        (self.root / helper.parent).mkdir(parents=True)
+        (self.root / helper).write_bytes((Path(__file__).resolve().parents[2] / helper).read_bytes())
         self.output = self.module / "ispx.wasm"
         self.log = self.root / "go-calls.jsonl"
         self.other_directory = self.root / "other working directory"
@@ -49,6 +52,7 @@ Path(args[args.index("-o") + 1]).write_text(Path.cwd().name, encoding="utf-8")
         self.log.unlink(missing_ok=True)
         environment = dict(os.environ)
         environment.pop("SPX_ISPX_PROFILE", None)
+        environment.pop("IXGO2_ROOT", None)
         environment.update({
             "PATH": f"{self.bin}{os.pathsep}{environment['PATH']}",
             "MOCK_GO_LOG": str(self.log),

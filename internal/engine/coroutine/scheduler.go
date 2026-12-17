@@ -87,6 +87,7 @@ type Scheduler struct {
 	redrawFrame    atomic.Int64
 	scriptRound    atomic.Uint64
 
+	warpEpoch    stime.Time // Immutable origin for all warp budgets in this scheduler.
 	nextThreadID atomic.Int64
 
 	// admissionEpoch is even while admission is open and odd while closed.
@@ -119,6 +120,7 @@ type runnableState struct {
 func New(onPanic func(PanicReport)) *Scheduler {
 	p := &Scheduler{
 		onPanic:           onPanic,
+		warpEpoch:         stime.Now(),
 		shutdownGate:      make(chan struct{}, 1),
 		allThreads:        make(map[Thread]struct{}),
 		runnableState:     newRunnableState(),
@@ -169,7 +171,13 @@ func (p *Scheduler) Caller() Thread {
 	if p == nil {
 		return nil
 	}
-	value, ok := p.goroutineThreads.Load(gid.Get())
+	// The running script can identify itself without a map lookup. A
+	// registered goroutine may also call us before or after a script slice.
+	id := gid.Get()
+	if me := p.Current(); me != nil && me.goroutineID == id {
+		return me
+	}
+	value, ok := p.goroutineThreads.Load(id)
 	if !ok {
 		return nil
 	}

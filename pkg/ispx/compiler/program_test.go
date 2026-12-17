@@ -1,0 +1,412 @@
+package compiler
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/goplus/ixgo2/xgo"
+	"github.com/goplus/spx/v4/pkg/ispx/classes"
+	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
+	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+)
+
+const spxPath = project.SPXPath
+
+func mustCompile(t testing.TB, files map[string][]byte, opts ...Option) *ispx.Program {
+	t.Helper()
+	p, err := Compile(files, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func mustGame(t testing.TB, p *ispx.Program) *classes.Game {
+	t.Helper()
+	g, err := p.Instantiate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g == nil {
+		t.Fatal("no game instance")
+	}
+	return g
+}
+
+func rebind(t testing.TB, p *ixgo2.Program, bindings ixgo2.Bindings) *ixgo2.Program {
+	t.Helper()
+	image, err := ixgo2.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (xgo.Host{Bindings: bindings}).LoadBytecode(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func reload(t testing.TB, p *ispx.Program, extensions ...ispx.Registration) *ispx.Program {
+	t.Helper()
+	data, err := ixgo2.MarshalBytecode(p.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := ispx.LoadBytecode(data, extensions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func TestCompilerReusesProgram(t *testing.T) {
+	var c Compiler
+	files := map[string][]byte{"main.spx": []byte("var x int\nx += 1\n"), "assets/f": []byte("old")}
+	compile := func() *ispx.Program {
+		t.Helper()
+		p, e := c.Compile(files)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	first := compile()
+	state := mustGame(t, first)
+	call := func(g *classes.Game) int {
+		g.MainEntry()
+		return *g.SPXFieldPtr("x").(*int)
+	}
+	if call(state) != 1 || call(state) != 2 {
+		t.Fatal("state did not advance")
+	}
+	files["assets/f"] = []byte("new")
+	files["thumbnail.png"] = []byte("new")
+	files["notes_test.spx"] = []byte("ignored")
+	next := compile()
+	if next != first || call(mustGame(t, next)) != 1 {
+		t.Fatal("reused game state or invalidated code on an asset edit")
+	}
+	// Mutate the original input in place without changing its length.
+	src := files["main.spx"]
+	src[bytes.IndexByte(src, '1')] = '2'
+	changed := compile()
+	if changed == next || call(mustGame(t, changed)) != 2 {
+		t.Fatal("stale edit")
+	}
+	files["helper.xgo"] = nil
+	if c.matches(files) {
+		t.Fatal("missed empty file")
+	}
+	delete(files, "helper.xgo")
+	other := []byte("var y int\n")
+	files["Other.spx"] = other
+	extra := compile()
+	if extra == changed {
+		t.Fatal("ignored new class")
+	}
+	delete(files, "Other.spx")
+	if c.matches(files) {
+		t.Fatal("ignored removed class")
+	}
+	delete(files, "main.spx")
+	if p, err := c.Compile(files); err == nil || p != nil {
+		t.Fatal("kept failed build")
+	}
+	// Restore exactly the last valid input. A failed edit must evict it.
+	files["main.spx"], files["Other.spx"] = src, other
+	if p := compile(); p == extra || call(mustGame(t, p)) != 2 {
+		t.Fatal("did not rebuild after a failed edit")
+	}
+}
+
+func TestCompilerUsesConfiguredClasses(t *testing.T) {
+	files := map[string][]byte{"main.spx": []byte("println 1")}
+	opt := WithHost(func(h *xgo.Host) {
+		h.Frontend.GoxMod = []byte(`xgo 1.8.0
+project main.spx Game github.com/goplus/spx/v4
+class -embed *.unit SpriteImpl
+`)
+	})
+	c := New(opt)
+	if _, err := c.Compile(files); err != nil {
+		t.Fatal(err)
+	}
+	files["Part.unit"] = nil
+	if c.matches(files) {
+		t.Fatal("missed work extension installed by the host")
+	}
+	p, err := Open(fstest.MapFS{"main.spx": {Data: files["main.spx"]}, "Part.unit": {Data: []byte("println 42")}}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mustGame(t, p).Sprites["Part"] == nil {
+		t.Fatal("Open ignored work extension installed by host")
+	}
+}
+
+func runTwice(t *testing.T, p *ispx.Program) {
+	t.Helper()
+	for n := 1; n <= 2; n++ {
+		if code, err := p.RunMain(); err != nil || code != 0 {
+			t.Fatalf("run %d: exit %d, %v", n, code, err)
+		}
+	}
+}
+
+// A plain XGo program and a game use the same host configuration. Hooks are
+// installed before init, and replaying a compiled program resets its globals.
+func TestPlainEntryIsolation(t *testing.T) {
+	for _, name := range []string{"main.xgo", "main.gop"} {
+		t.Run(name, func(t *testing.T) {
+			var events []int
+			files := map[string][]byte{name: []byte(`var state int
+func init() { state++; report(state) }
+func main() { state++; report(state) }
+`)}
+			p := mustCompile(t, files, WithBindings(func(b ixgo2.Bindings) {
+				b["report"] = func(n int) { events = append(events, n) }
+			}))
+			p.OnInstance = func(*ixgo2.Instance) { events = append(events, 0) }
+			runTwice(t, p)
+			data, err := MarshalBytecode(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := fstest.MapFS{"program.ixb": {Data: data}, "main.xgo": {Data: []byte("invalid source")}}
+			plain, err := ispx.Open(dir, func(b ixgo2.Bindings) { b["report"] = func(int) {} })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := plain.Instantiate(); err == nil {
+				t.Fatal("plain program created a game")
+			}
+			runTwice(t, plain)
+			if !slices.Equal(events, []int{0, 1, 2, 0, 1, 2}) {
+				t.Fatal(events)
+			}
+			if _, err := Compile(files); err == nil {
+				t.Fatal("host extension leaked to another build")
+			}
+		})
+	}
+}
+
+// RunMain goes through the generated launcher. Constructing a game for
+// the host to configure must leave that launcher untouched.
+func TestGameEntryIsolation(t *testing.T) {
+	var starts []int
+	p := mustCompile(t, map[string][]byte{
+		"main.spx": []byte("var total int\ntotal += 2\n"),
+		"Part.spx": []byte("total++\n"),
+	}, WithBindings(func(b ixgo2.Bindings) {
+		b[spxPath+".XgoLaunch"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
+			g := f.Any(0).(*classes.Game)
+			g.MainEntry()
+			g.Sprites["Part"].Main()
+			starts = append(starts, *g.SPXFieldPtr("total").(*int))
+		})
+	}))
+	mustGame(t, p)
+	if len(starts) != 0 {
+		t.Fatalf("Instantiate launched the game: %v", starts)
+	}
+	runTwice(t, p)
+	if !slices.Equal(starts, []int{3, 3}) {
+		t.Fatal(starts)
+	}
+}
+
+func TestProjectExtension(t *testing.T) {
+	const path = "example.org/tools"
+	register := func(h *xgo.Host) {
+		h.AddPackage(path, "package tools\nfunc Double(int) int", ixgo2.Bindings{
+			path + ".Double": ixgo2.HostFunc[func(int) int](func(f ixgo2.CallFrame) { f.SetInt(0, f.Int(0)*2) }),
+		})
+	}
+	ext := WithExtension(register, "tools", path)
+	files := map[string][]byte{
+		projectEntry: []byte("var result int\nresult = tools.double(10)"),
+		"Ball.spx":   []byte("result += tools.double(11)"),
+	}
+	p := mustCompile(t, files, ext)
+	g := mustGame(t, p)
+	g.MainEntry()
+	g.Sprites["Ball"].Main()
+	if got := *g.SPXFieldPtr("result").(*int); got != 42 {
+		t.Fatal(got)
+	}
+	if _, err := Compile(files, ext, WithExtension(func(*xgo.Host) {}, "tools", "example.org/other")); err == nil || !strings.Contains(err.Error(), "already imports") {
+		t.Fatalf("alias conflict: %v", err)
+	}
+	if _, err := Compile(files); err == nil {
+		t.Fatal("extension leaked into a default compilation")
+	}
+	for name, opt := range map[string]Option{
+		"nil option":       nil,
+		"nil bindings":     WithBindings(nil),
+		"nil registration": WithExtension(nil, "tools", path),
+		"invalid alias":    WithExtension(register, "bad-name", path),
+		"empty path":       WithExtension(register, "tools", ""),
+	} {
+		if _, err := Compile(map[string][]byte{projectEntry: []byte("println 1")}, opt); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// A host extension can edit a generated source file or its export archive.
+// Neither edit may affect later builds or the default host's type cache.
+func TestHostExtensionIsolation(t *testing.T) {
+	host := func(opts ...Option) *xgo.Host {
+		t.Helper()
+		h, err := hostFor(new(ispx.Program), opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	base := host()
+	const file = "extension.go"
+	original := base.Frontend.API[0]
+	p := mustCompile(t, map[string][]byte{projectEntry: []byte("println 1")})
+	for range 2 {
+		reload(t, p, func(b ixgo2.Bindings) {
+			if _, ok := b[spxPath].(ixgo2.SourceFingerprint); !ok {
+				t.Fatal("missing bytecode source fingerprint on fresh load")
+			}
+			delete(b, spxPath)
+		})
+	}
+	custom := host(WithHost(func(h *xgo.Host) {
+		h.Bindings[spxPath].(ixgo2.SourcePackage)[file] = "package spx"
+		h.Frontend.API[0] ^= 1
+	}))
+	for _, h := range []*xgo.Host{base, host(), host(WithHost(func(*xgo.Host) {}))} {
+		if _, ok := h.Bindings[spxPath].(ixgo2.SourcePackage)[file]; ok || h.Frontend.API[0] != original {
+			t.Fatal("extension changed another host's source or type archive")
+		}
+	}
+	if custom.Bindings[spxPath].(ixgo2.SourcePackage)[file] == "" || custom.Frontend.API[0] == original {
+		t.Fatal("extension not applied")
+	}
+}
+
+func checkPanicLog(t *testing.T, buf *bytes.Buffer, message, function, file string, line int) {
+	t.Helper()
+	var got struct {
+		Level, Msg, Error, Function, File string
+		Line, Column                      int
+	}
+	// Reject duplicate records, including a second report during unwinding.
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil || got.Level != "ERROR" || got.Msg != "panic" ||
+		got.Error != message || got.Function != function || got.File != file || got.Line != line || got.Column != 1 {
+		t.Fatalf("unexpected panic record %q (%v)", buf.String(), err)
+	}
+	buf.Reset()
+}
+
+func TestUnhandledEvents(t *testing.T) {
+	p := mustCompile(t, map[string][]byte{"main.spx": []byte(`var n int
+func divide(x int) int {
+    return 40/x
+}
+onStart => {
+    n++
+    if n==1 {
+        defer func(){ if recover()=="handled" { n++ } }()
+        panic("handled")
+    }
+    if n==3 {
+        panic("event")
+    }
+    println divide(0)
+}
+`)})
+	var start func()
+	p = reload(t, p, func(b ixgo2.Bindings) {
+		b[spxPath+".XgoIEventSinksOnStart"] = ixgo2.HostFunc[func(any, func())](func(f ixgo2.CallFrame) {
+			if start != nil {
+				panic("host failure")
+			}
+			cb := f.Callback(1)
+			start = func() { cb() }
+		})
+	})
+	var buf bytes.Buffer
+	p.PanicOutput = &buf
+	g, err := p.Instantiate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.MainEntry()
+	start()
+	if n := *g.SPXFieldPtr("n").(*int); n != 2 || buf.Len() != 0 {
+		t.Fatal(n, buf.String())
+	}
+	invoke := func(run func()) (v any) {
+		defer func() { v = recover() }()
+		run()
+		return nil
+	}
+	if v := invoke(start); v != "event" {
+		t.Fatal(v)
+	}
+	checkPanicLog(t, &buf, "event", "main.MainEntry$1", "main.spx", 12)
+	const divide = "runtime error: integer divide by zero"
+	if v := invoke(start); fmt.Sprint(v) != divide {
+		t.Fatal(v)
+	}
+	checkPanicLog(t, &buf, divide, "main.divide", "main.spx", 3)
+
+	// The second registration fails in the host binding. The call passes
+	// through generated code before reaching the script.
+	if v := invoke(g.MainEntry); v != "host failure" {
+		t.Fatal(v)
+	}
+	checkPanicLog(t, &buf, "host failure", "main.MainEntry", "main.spx", 5)
+}
+
+func TestUnhandledInit(t *testing.T) {
+	for _, tc := range []struct {
+		name, script, message string
+		line                  int
+	}{
+		{"script", `package main
+func init(){
+    panic("init")
+}
+`, "init", 3},
+		{"binding", `package main
+import "github.com/goplus/spx/v4"
+func init(){
+    var stage spx.Game
+    stage.OnStart(func(){})
+}
+`, "host failure", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := mustCompile(t, map[string][]byte{
+				"main.spx": []byte(`println "unexpected"`),
+				"pkg.xgo":  []byte(tc.script),
+			})
+			p = reload(t, p, func(b ixgo2.Bindings) {
+				b[spxPath+".XgoIEventSinksOnStart"] = ixgo2.HostFunc[func(any, func())](func(ixgo2.CallFrame) { panic("host failure") })
+			})
+			var buf bytes.Buffer
+			p.PanicOutput = &buf
+			_, err := p.Instantiate()
+			var fault *ixgo2.PanicError
+			if !errors.As(err, &fault) || fault.Value != tc.message {
+				t.Fatal(err)
+			}
+			checkPanicLog(t, &buf, tc.message, "main.init", "pkg.xgo", tc.line)
+		})
+	}
+}

@@ -23,7 +23,7 @@ ifeq ($(LOCKED_GO_HOST_GOOS),darwin)
 LOCKED_GO = bash "$(CURDIR)/$(MACOS_GO_TOOLCHAIN)" go$(LOCKED_GO_VERSION)
 endif
 
-.PHONY: $(BUILDCTL_TARGETS) help help-advanced buildctl format generate generate-bindings generate-runtime bump-release pin-godot pin-godot-unpublished pin-godot-candidate clean-projects validate-download-engine validate-install-web validate-bump-release validate-pin-godot
+.PHONY: $(BUILDCTL_TARGETS) help help-advanced buildctl format generate generate-bindings generate-runtime generate-ai check-runtime check-ai bump-release pin-godot pin-godot-unpublished pin-godot-candidate clean-projects validate-download-engine validate-install-web validate-bump-release validate-pin-godot
 
 DEMO_INDEX ?= 3
 APK_PROJECT_DIR ?= tutorial/00-Hello
@@ -247,18 +247,29 @@ format: ## Format Go code
 	cd ./cmd/ispx && $(LOCKED_GO) fmt ./...
 	cd ./cmd/ispx/ai && $(LOCKED_GO) fmt ./...
 
-generate: ## Generate bindings and both runtime variants, then format all modules
+generate: ## Generate engine and interpreter bindings, then format all modules
 	$(MAKE) generate-bindings
 	$(MAKE) generate-runtime
+	$(MAKE) generate-ai
 	$(MAKE) format
 
 generate-bindings: ## Generate Godot/GDExtension binding code
 	cd ./internal/cmd/codegen && $(LOCKED_GO) run .
 
-generate-runtime: ## Generate interpreter registrations, icall filter data, and CLI dependency metadata
-	$(LOCKED_GO) generate ./pkg/ispx/...
-	$(LOCKED_GO) generate ./cmd/spx/internal/command/...
-	cd ./cmd/ispx/ai && $(LOCKED_GO) generate ./...
+generate-runtime: ## Generate ispx bindings, the type archive and CLI dependency metadata
+	set -e; . ./tools/ixgo2/workspace.sh; ixgo2_workspace "$$PWD"; \
+	$(LOCKED_GO) generate ./pkg/ispx/... ./cmd/spx/internal/command/...
+
+check-runtime check-ai: export IXGO2GEN_CHECK := 1
+check-runtime: ## Verify ispx bindings, dynamic classes and the type archive without writing files
+	set -e; . ./tools/ixgo2/workspace.sh; ixgo2_workspace "$$PWD"; \
+	$(LOCKED_GO) generate -run=ixgo2gen ./pkg/ispx
+
+check-ai: ## Verify the optional Builder AI extension without writing files
+generate-ai: ## Generate the optional Builder AI extension
+generate-ai check-ai:
+	set -e; . ./tools/ixgo2/workspace.sh; ixgo2_workspace "$$PWD" "$$PWD/cmd/ispx/ai"; \
+	$(LOCKED_GO) -C cmd/ispx/ai generate -run=ixgo2gen ./internal/ispxai
 
 clean-projects: ## Delete generated artifacts (.temp/, project/, .gdspx_web_server*.pid, go.mod, go.sum, gox.mod) from tutorial/test projects
 	@find -P tutorial test \( \

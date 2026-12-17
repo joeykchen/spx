@@ -65,16 +65,13 @@ class ReleaseWorkflowTest(unittest.TestCase):
         for name in outputs:
             self.assertEqual(interface["outputs"][name]["value"], f"${{{{ jobs.plan-release.outputs.{name} }}}}")
 
-    def test_export_types_snapshot_is_checked_at_release(self):
-        source = load_workflow(WORKFLOWS / "check_source.yml")
-        options = source["on"]["workflow_call"]["inputs"]["check_export_types"]
-        self.assertEqual(options["type"], "boolean")
-        self.assertEqual(options["default"], "false")
-        self.assertEqual(self.build_jobs["check-source"]["with"]["check_export_types"], "true")
+    def test_release_and_ci_share_generated_binding_checks(self):
         ci = load_workflow(WORKFLOWS / "ci.yml")
-        self.assertNotIn("check_export_types", ci["jobs"]["check-source"].get("with", {}))
+        for job in (self.build_jobs["check-source"], ci["jobs"]["check-source"]):
+            self.assertEqual(job["uses"], "./.github/workflows/check_source.yml")
+        source = load_workflow(WORKFLOWS / "check_source.yml")
         check = named_step(source["jobs"]["check-source"], "Ensure generated files are up to date")
-        self.assertEqual(check["env"]["CHECK_EXPORT_TYPES"], "${{ inputs.check_export_types }}")
+        self.assertNotIn("if", check)
 
     def test_scripts_are_wired_after_their_source_checkout(self):
         commands = {

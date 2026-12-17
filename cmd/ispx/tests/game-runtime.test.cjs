@@ -143,17 +143,22 @@ function newRunner(mode) {
     return { runner, context, calls, downloads, progress }
 }
 
-test('forwards XGo sources alongside SPX scripts and JSON to the interpreter', () => {
+test('forwards scripts, JSON and the root bytecode image to the interpreter', () => {
     const { runner, context } = newRunner('normal')
     let inputs
     context.ispx_build = files => { inputs = files }
     const source = { content: Buffer.from('func answer() int { return 42 }') }
+    const image = { content: Buffer.from([0, 255, 73, 88]) }
     runner.buildGame({
-        'helper.xgo': source, 'main.spx': { content: [] },
+        'helper.xgo': source, 'main.spx': { content: [] }, 'helper.gop': source, 'actor.gox': source,
+        'program.ixb': image, 'assets/program.ixb': image, 'other.ixb': image,
         'assets/index.json': { content: [] }, 'assets/hero.png': { content: [] },
     })
-    assert.deepEqual(Object.keys(inputs).sort(), ['assets/index.json', 'helper.xgo', 'main.spx'])
+    assert.deepEqual(Object.keys(inputs).sort(), [
+        'actor.gox', 'assets/index.json', 'helper.gop', 'helper.xgo', 'main.spx', 'program.ixb',
+    ])
     assert.deepEqual(Buffer.from(inputs['helper.xgo']), source.content)
+    assert.deepEqual(Buffer.from(inputs['program.ixb']), image.content)
 })
 
 for (const mode of ['normal', 'miniprogram', 'worker', 'minigame']) {

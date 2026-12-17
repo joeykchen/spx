@@ -379,83 +379,30 @@ func TestWaitAdaptersResumeAfterFrameAndPreserveElapsedTime(t *testing.T) {
 	}
 }
 
-func TestWarpRestoresStateAfterPanic(t *testing.T) {
-	for _, initial := range []bool{false, true} {
-		t.Run(map[bool]string{false: "disabled", true: "enabled"}[initial], func(t *testing.T) {
-			current := setupExecuteTest(t)
-			if IsRunWithoutScreenRefresh() || SetRunWithoutScreenRefresh(true) || !ShouldWaitNextFrame() {
-				t.Fatal("warp mode affected a caller outside its coroutine")
-			}
-			thread := current.Create("warp", func(coroutine.Thread) {
-				if SetRunWithoutScreenRefresh(initial) {
-					t.Error("new coroutine started in warp mode")
-				}
-				func() {
-					defer func() {
-						if got := recover(); got != "warp failure" {
-							t.Errorf("warp panic = %v, want warp failure", got)
-						}
-					}()
-					RunWithoutScreenRefresh(func() {
-						if !IsRunWithoutScreenRefresh() || ShouldWaitNextFrame() {
-							t.Error("warp did not suppress the initial frame wait")
-						}
-						RunWithoutScreenRefresh(func() { panic("warp failure") })
-					})
-				}()
-				if IsRunWithoutScreenRefresh() != initial || SetRunWithoutScreenRefresh(false) != initial || !ShouldWaitNextFrame() {
-					t.Error("warp did not restore the previous state after panic")
-				}
-			})
-			current.Join(thread)
-		})
+func TestLoopYieldFollowsWarpMode(t *testing.T) {
+	current := setupExecuteTest(t)
+	phase := 0
+	thread := current.Create("loop", func(coroutine.Thread) {
+		SetRunWithoutScreenRefresh(true)
+		YieldLoop()
+		phase++
+		SetRunWithoutScreenRefresh(false)
+		YieldLoop()
+		phase++
+	})
+	current.JoinFirstSlice(thread)
+	if phase != 1 {
+		t.Fatalf("first yield at phase %d", phase)
+	}
+	clock.Update(0, 0)
+	current.Update()
+	current.Join(thread)
+	if phase != 2 {
+		t.Fatalf("resume at phase %d", phase)
 	}
 }
 
-func TestControlFlowWaiterFollowsWarpMode(t *testing.T) {
-	for _, origin := range []string{"managed", "external"} {
-		t.Run(origin, func(t *testing.T) {
-			current := setupExecuteTest(t)
-			var wait func()
-			if origin == "external" {
-				wait = NewControlFlowWaiter()
-			}
-			warpDone, done := make(chan struct{}), make(chan struct{})
-			thread := current.Create("loop", func(coroutine.Thread) {
-				if wait == nil {
-					wait = NewControlFlowWaiter()
-				}
-				SetRunWithoutScreenRefresh(true)
-				wait()
-				close(warpDone)
-				SetRunWithoutScreenRefresh(false)
-				wait()
-				close(done)
-			})
-			current.JoinFirstSlice(thread)
-			select {
-			case <-warpDone:
-			default:
-				t.Fatal("warp loop yielded before its budget was exhausted")
-			}
-			select {
-			case <-done:
-				t.Fatal("normal loop did not yield")
-			default:
-			}
-			clock.Update(0, 0)
-			current.Update()
-			current.Join(thread)
-			select {
-			case <-done:
-			default:
-				t.Fatal("normal loop did not resume in the next frame")
-			}
-		})
-	}
-}
-
-func TestWarpWaiterYieldsAfterBudget(t *testing.T) {
+func TestWarpLoopYieldsAfterBudget(t *testing.T) {
 	defer clock.Start()
 	synctest.Test(t, func(t *testing.T) {
 		clock.Start()
@@ -463,10 +410,9 @@ func TestWarpWaiterYieldsAfterBudget(t *testing.T) {
 		done := make(chan struct{})
 		thread := current.Create("warp", func(coroutine.Thread) {
 			SetRunWithoutScreenRefresh(true)
-			wait := NewControlFlowWaiter()
-			wait()
+			YieldLoop()
 			time.Sleep(warpBudget + time.Nanosecond)
-			wait()
+			YieldLoop()
 			close(done)
 		})
 		current.JoinFirstSlice(thread)
@@ -487,10 +433,70 @@ func TestWarpWaiterYieldsAfterBudget(t *testing.T) {
 	})
 }
 
-func TestControlFlowOptionalCallsAndReadyChannel(t *testing.T) {
+func TestCheckScriptBudget(t *testing.T) {
+	defer clock.Start()
+	for _, tc := range []struct {
+		name    string
+		warp    bool
+		elapsed time.Duration
+	}{
+		{"ordinary", false, time.Second / clock.DefaultFPS},
+		{"warp", true, warpBudget},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				clock.Start()
+				current := setupExecuteTest(t)
+				if CheckScriptBudget() {
+					t.Fatal("external callback acquired a script budget")
+				}
+				phase := 0
+				th := current.Create("callback", func(me coroutine.Thread) {
+					me.SetWarp(tc.warp)
+					if !CheckScriptBudget() {
+						t.Error("missing coroutine")
+					}
+					time.Sleep(tc.elapsed / 2)
+					CheckScriptBudget()
+					phase = 1
+					time.Sleep(tc.elapsed/2 + time.Millisecond)
+					CheckScriptBudget()
+					phase = 2
+				})
+				current.JoinFirstSlice(th)
+				if phase != 1 {
+					t.Fatalf("first yield at phase %d", phase)
+				}
+				clock.Update(0, 0)
+				current.Update()
+				if phase != 2 {
+					t.Fatalf("resume at phase %d", phase)
+				}
+			})
+		})
+	}
+}
+
+func TestInterpretedLoopPoll(t *testing.T) {
 	current := setupExecuteTest(t)
-	RunWithoutScreenRefresh(nil)
-	RunStopThisScript(nil)
+	th := current.Create("warp", func(me coroutine.Thread) {
+		me.SetWarp(true)
+		if n := testing.AllocsPerRun(10, YieldLoop); n != 0 {
+			t.Errorf("yield allocated %g times", n)
+		}
+		me.Cancel()
+		defer func() {
+			if v := recover(); v != coroutine.ErrAbortThread {
+				t.Errorf("canceled warp callback: %v", v)
+			}
+		}()
+		CheckScriptBudget()
+	})
+	current.JoinFirstSlice(th)
+}
+
+func TestReadyChannelAndLock(t *testing.T) {
+	current := setupExecuteTest(t)
 	ch := make(chan int, 1)
 	ch <- 42
 	if got := WaitForChan(ch); got != 42 {
@@ -510,39 +516,6 @@ func TestControlFlowOptionalCallsAndReadyChannel(t *testing.T) {
 		t.Fatal("Unlock retained the engine mutex")
 	}
 	logicMu.Unlock()
-}
-
-func TestStopThisScriptPreservesOtherPanics(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		signal any
-		want   any
-	}{
-		{name: "normal"},
-		{name: "stop", signal: coroutine.ErrStopThisScript},
-		{name: "abort", signal: coroutine.ErrAbortThread, want: coroutine.ErrAbortThread},
-		{name: "panic", signal: "failure", want: "failure"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got any
-			returned := false
-			func() {
-				defer func() { got = recover() }()
-				RunStopThisScript(func() {
-					if tc.signal != nil {
-						panic(tc.signal)
-					}
-				})
-				returned = true
-			}()
-			if got != tc.want || returned != (tc.want == nil) {
-				t.Fatalf("procedure boundary: panic=%v, returned=%v, want panic %v", got, returned, tc.want)
-			}
-			if IsAbortThreadError(got) != (tc.want == coroutine.ErrAbortThread) {
-				t.Fatalf("abort classification changed for %v", got)
-			}
-		})
-	}
 }
 
 func (executeWorkerPlatform) IsMainThread() bool { return false }

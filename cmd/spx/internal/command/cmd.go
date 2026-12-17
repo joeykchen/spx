@@ -52,7 +52,8 @@ type CmdTool struct {
 	launcherBuilder launcherBuilder
 
 	// CLI args.
-	Args ExtraArgs
+	Args  ExtraArgs
+	ixrun ixRunOptions
 
 	// Runtime.
 	RuntimeCmdPath string
@@ -97,6 +98,16 @@ func (cmd *CmdTool) RunCmd(projectName, fileSuffix, version string, fs embed.FS,
 
 // handleInterpretedRunCommand runs the interpreted-mode command with minimal setup.
 func (cmd *CmdTool) handleInterpretedRunCommand() error {
+	if cmd.Args.Mode == "builder" || cmd.Args.Mode == "web" {
+		if err := cmd.runIxgo2Web(); err != nil {
+			return fmt.Errorf("--mode %s: %w", cmd.Args.Mode, err)
+		}
+		return nil
+	}
+	// Movie capture uses a persistent session for its output.
+	if !cmd.Args.Movie {
+		return cmd.runIxgo2Desktop()
+	}
 	args := cmd.checkMovieArgs(cmd.runtimeTempDir())
 	return cmd.RunInterpreted(args...)
 }

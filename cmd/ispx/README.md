@@ -1,15 +1,20 @@
 # Web interpreter development
 
-The Web interpreter has two Go modules:
+Each host has three commands. The preview compiles edits in the browser.
+For publishing, the offline compiler writes `program.ixb` on the build machine.
+The browser runtime loads that file without linking the compiler.
 
-| Module | Purpose |
-| --- | --- |
-| `cmd/ispx` | Base SPX interpreter, with no Builder AI dependency |
-| `cmd/ispx/ai` | Interpreter with Builder AI imports, patches, and generated registrations |
+| Host | Web preview (`.`) | Offline compiler (`./compiler`) | Web runtime (`./runtime`) |
+| --- | --- | --- | --- |
+| SPX | [main_js.go](main_js.go) | [compiler/main.go](compiler/main.go) | [runtime/main_js.go](runtime/main_js.go) |
+| SPX with Builder AI | [ai/main_js.go](ai/main_js.go) | [ai/compiler/main.go](ai/compiler/main.go) | [ai/runtime/main_js.go](ai/runtime/main_js.go) |
+
+The build scripts use `../ixgo2` by default. Set `IXGO2_ROOT` to use another
+checkout. The base host has no dependency on Builder AI.
 
 The browser assets and JavaScript tests remain shared under `cmd/ispx/web` and `cmd/ispx/tests`.
 
-Run these commands from the repository root:
+Run these commands from the repository root.
 
 ```sh
 # Build the local interpreter with AI (default).
@@ -26,27 +31,93 @@ SPX_ISPX_PROFILE=base make build-wasm
 
 Official GitHub release Web bundles (normal, worker, minigame, and miniprogram) and production and development npm packages use only the base interpreter. Builder builds its own AI-enabled interpreter.
 
-The base and AI Web interpreters omit the ixgo bindings for `syscall/js` and `net/http` by default.
-With `syscall/js`, a game can call browser APIs directly.
-If the runner shares an origin with the page hosting it, someone else's game can read or modify that page and access data the site stores in the player's browser.
-With `net/http`, a game can send requests that may carry the player's browser cookies, creating a cross-site request forgery (CSRF) risk.
-Hosts embedding `pkg/ispx` can enable either import for project scripts by blank-importing its binding (`github.com/goplus/ixgo/pkg/syscall/js` or `github.com/goplus/ixgo/pkg/net/http`) in their WebAssembly entry point.
+Neither Web profile exposes `syscall/js` or `net/http` to game scripts. The
+[host generator](../../pkg/ispx/generate.go) discovers APIs from the framework and its Go declarations.
+Importing the library or the [Web adapter](../../pkg/ispx/web) leaves
+JavaScript globals untouched. For a standalone preview, pass
+`compiler.New().Compile` to `web.Init`. Pass `web.Bytecode()` to load a
+published project instead. Both entry points use `web.InitBuilder` when
+the host needs the username callback and Builder runtime marker.
 
-Build selection and failure handling can be tested without downloading Go dependencies:
+Both AI Web commands call [transport.Init](ai/internal/transport/transport_js.go).
+The preview and offline compiler share [ispxai.Extension](ai/internal/ispxai/host.go).
+The runtime imports only the generated native adapters for that extension.
+
+```go
+// Source preview
+opt := ispxai.Extension()
+err := web.InitBuilder(compiler.New(opt).Compile)
+```
+
+```go
+// Precompiled host with aibindings imported from internal/ispxai/runtime
+err := web.InitBuilder(web.Bytecode(aibindings.RegisterBindings))
+```
+
+A custom Builder module can own its generated package and transport
+independently. Use `compiler.Compile(files, opt)` to compile in Go, or
+`native.Main(compiler.Open, opt)` for a desktop launcher.
+
+The [AI extension](ai/internal/ispxai/host.go) selects `Player`, `Break`
+and `ErrTransportNotSet` for scripts. `ixgo2gen -extension` discovers the
+supported methods of `ai.Player` while keeping package-level configuration such as
+`SetDefaultTransport` in the host. The [compiler bindings](ai/internal/ispxai/bindings_gen.go)
+contain the public declarations and both XGo spellings of `OnCmd`. The
+[runtime bindings](ai/internal/ispxai/runtime/bindings_gen.go) contain the native
+callback adapter. The generator follows the forwarding call in
+Builder's generic method to find its registration helper. That helper
+validates commands and decodes arguments. `ixgo2.NativeStruct` and
+`reflectx.NamedTypeOf` preserve command names, nested fields and struct tags.
+
+Run `make generate-ai` to regenerate only this extension or `make check-ai`
+to verify it without writing files. It uses the
+Web target and leaves the base interpreter's archive and bindings untouched.
+The AI host reuses both framework and extension types across edits. Its implicit
+import leaves the default procedure exit rules in effect.
+
+The build script tests cover profile selection and failures without downloading Go dependencies.
 
 ```sh
 python3 cmd/ispx/build_test.py
 ```
 
-CI generates and validates the base interpreter, including the Web smoke. To test AI locally, select the Go version from `internal/release/runtime.lock.json` using `GOTOOLCHAIN`, put Node on `PATH`, and run:
+CI generates and validates the base interpreter, including the Web smoke. To test AI locally, select the Go version from `internal/release/runtime.lock.json` using `GOTOOLCHAIN`, put Node on `PATH`, and run the following commands.
 
 ```sh
 cd cmd/ispx/ai
-go test ./...
-GOOS=js GOARCH=wasm go test -exec="\"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" ./...
+go test -tags ixgo2_noreflect ./...
+GOMAXPROCS=1 GOOS=js GOARCH=wasm go test -tags ixgo2_noreflect -exec="\"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" ./...
 ```
 
-From the repository root, `make generate` generates bindings and runtime files, then formats all three modules. Use `make generate-runtime` to regenerate the interpreter registrations, the list of private SPX interface methods used by the icall filter, and the CLI dependency metadata.
+From the repository root, `make generate` generates bindings and runtime files, then formats all three modules. Use `make generate-runtime` to regenerate the host bindings, XGo type archive and CLI dependency metadata.
+
+For a precompiled project, run `./tools/ixgo2/build.sh --publish [--ai] PROJECT OUTPUT_DIR`
+from the SPX root. The script runs `./compiler`, then builds `./runtime` with the
+bindings needed by that project. The host passes the image and assets to `ispx_build`.
+
+To produce only the bytecode, run one of these commands from the SPX root.
+
+```sh
+go -C cmd/ispx run ./compiler -o /tmp/program.ixb "$PWD/tutorial/01-Weather"
+go -C cmd/ispx/ai run ./compiler -o /tmp/program-ai.ixb "$PWD/tutorial/01-Weather"
+```
+
+Add `-plan` to inspect the published image with the matching host bindings.
+Both compilers reload the bytecode without executing initializers or scripts.
+The report records the build machine's target and the host profile (`spx` or
+`spx-ai`). It describes static choices and contains no runtime measurements.
+
+```sh
+go -C cmd/ispx run ./compiler -o /tmp/program.ixb -plan /tmp/plan.json "$PWD/tutorial/01-Weather"
+ixgo2 dump -html -plan /tmp/plan.json /tmp/program.ixb
+```
+
+Open `/tmp/program.ixb.html` locally. Regenerate the plan with the image after
+editing a project so that function IDs continue to match.
+
+To keep all bindings for a shared runtime, build the command directly with
+`GOOS=js GOARCH=wasm go build -o ispx.wasm ./runtime` inside either module.
+See [the publishing guide](../../pkg/ispx/README.md#向嵌入方交付预编译项目) for the files to deploy.
 
 ## Switching Builder AI between upstream and a fork
 
@@ -64,7 +135,7 @@ ai_fork_version="$(go -C cmd/ispx/ai list -m -f '{{.Version}}' "$ai_fork@$ai_for
 go -C cmd/ispx/ai mod edit \
   "-replace=github.com/goplus/builder/tools/ai=$ai_fork@$ai_fork_version"
 go -C cmd/ispx/ai mod tidy
-make generate-runtime
+make generate-runtime generate-ai
 ```
 
 Keep the `require` entry on the official module and use a versioned remote `replace` for the fork. The metadata generator rejects local directory replacements so generated projects can resolve the same dependency on other machines.
@@ -76,7 +147,7 @@ ai_upstream_ref='<upstream-commit-or-version>'
 go -C cmd/ispx/ai mod edit -dropreplace=github.com/goplus/builder/tools/ai
 go -C cmd/ispx/ai get "github.com/goplus/builder/tools/ai@$ai_upstream_ref"
 go -C cmd/ispx/ai mod tidy
-make generate-runtime
+make generate-runtime generate-ai
 ```
 
-After either switch, run the AI native and WASM tests above, `go test ./cmd/spx/internal/command/builderai/...` from the repository root, and `bash cmd/ispx/build.sh --ai`. Commit the module files, generated CLI metadata, and AI registration changes together. Changes to the upstream API may also require adapting the bridge and its tests.
+After either switch, run the AI native and WASM tests above, `go test ./cmd/spx/internal/command/builderai/...` from the repository root, and `bash cmd/ispx/build.sh --ai`. Commit the module files, generated CLI metadata, and AI adapter changes together. Changes to the upstream API may also require adapting the bridge and its tests.

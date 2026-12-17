@@ -71,11 +71,15 @@ consumer together when changing them.
   individual test paths to run a subset. YAML tests parse structure; release
   behavior tests execute the same scripts as CI with fixture tools.
 - Source checks run pinned actionlint and check automation shell syntax.
-  `ci/check_generated.sh` generates bindings and runtime files, then rejects tracked
-  changes and untracked generated outputs. It defaults to the strict release
-  check. Regular CI passes `--check-export-types false` to restore the SPX and
-  Scratch compatibility type snapshots after generation; existing local or staged
-  snapshot edits are rejected before generation. Run it in a clean worktree.
+  Both CI and releases run `ci/check_generated.sh` to regenerate bindings and
+  runtime files, rejecting tracked changes and untracked outputs. One ixgo2
+  invocation generates the source and runtime bindings in `pkg/ispx/internal/hostgen` and its `runtime` subpackage, dynamic
+  classes (`pkg/ispx/classes/classes_gen.go`) and export archive (`pkg/ispx/internal/hostgen/api.zip`).
+  It uses the Go version from `internal/release/runtime.lock.json` because compiler
+  export data includes the patch version. Commit or stash local binding edits
+  before running the check in a clean worktree. To verify the interpreter
+  outputs in place, use `make check-runtime` and, for the optional Builder AI
+  module, `make check-ai`.
 - `ci/test_go.sh` runs native Go tests in both modules and forwards Go test arguments.
   Its optional leading `--cover` flag uses the selected test packages as the `-coverpkg` list.
 - `ci/test_go_coverage.sh <suite>` runs the `web`, `web-process`, `web-interpreter`, `tools`, `codegen`, `native`, `macos`, or `windows` suite with atomic coverage. Web suites select `js/wasm` and the Go WebAssembly executor automatically. After all tests succeed, `compact-coverage` merges duplicate blocks in each profile, retaining zero-hit blocks and summing execution counts. Only then does the script report the profiles as newline-separated paths through the `coverage` step output when `GITHUB_OUTPUT` is set.
@@ -84,8 +88,8 @@ consumer together when changing them.
   require a Godot JavaScript host and are not part of this Node suite.
 - `native` runs the selected root and `cmd/ispx` module packages once with cross-package
   instrumentation, producing one `coverage.out` per module. Both testing and
-  instrumentation reuse `ci/test_go.sh`'s package selection, which excludes examples,
-  tutorials, and generated interpreter packages. It also runs the root and engine packages
+  instrumentation reuse `ci/test_go.sh`'s package selection, which excludes examples
+  and tutorials. It also runs the root and engine packages
   with `packmode`, producing `coverage-packmode.out`. Generated files in selected
   packages remain in the profiles; `.github/codecov.yml` applies file exclusions when reporting.
 - `macos` and `windows` require their native OS and run targeted platform tests. macOS covers child toolchain environments, local Homebrew JDK/Brotli fixtures, and CLI permission repair; Windows covers command lookup, replacement, tool setup, and process locks. They neither install real tools nor download SDKs.

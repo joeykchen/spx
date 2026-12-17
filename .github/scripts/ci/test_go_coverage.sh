@@ -67,7 +67,7 @@ case "${1:-}" in
     ;;
   web)
     covered_web_test coverage-web.out -timeout=1m \
-      ./internal/core/project ./internal/gdengine/binding/web ./internal/gdengine/impl ./internal/engine/wrap ./pkg/ispx ./internal/engine/coroutine
+      ./internal/core/project ./internal/gdengine/binding/web ./internal/gdengine/impl ./internal/engine/wrap ./pkg/ispx/classes ./pkg/ispx/compiler ./pkg/ispx/runtime ./pkg/ispx/web ./internal/engine/coroutine
     covered_web_test coverage-web-touch.out -run '^TestTouchSubscriptions' .
     # These engine tests run in Node without a Godot host.
     covered_web_test coverage-web-engine.out \

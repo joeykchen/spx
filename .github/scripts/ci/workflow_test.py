@@ -245,7 +245,7 @@ class GoBuildWorkflowTest(unittest.TestCase):
         script = step_script(job, "Build Go packages")
         trace = '''go() {
   if [ "$1" = list ]; then
-    printf '%s\\n' github.com/goplus/spx/v4 github.com/goplus/spx/v4/cmd/ispxnative github.com/goplus/spx/v4/fs
+    printf '%s\\n' github.com/goplus/spx/v4 github.com/goplus/spx/v4/cmd/ispxnative github.com/goplus/spx/v4/cmd/ispxnative/runtime github.com/goplus/spx/v4/fs
     return "${LIST_EXIT:-0}"
   fi
   printf '%s\\n' "$*"
@@ -266,8 +266,7 @@ class ProductBuildWorkflowTest(unittest.TestCase):
             self.assertNotIn("cmd/ispx/ai", json.dumps(job))
         static = load_workflow(SOURCE_CHECKS_WORKFLOW_PATH)["jobs"]["check-source"]
         check = named_step(static, "Ensure generated files are up to date")
-        self.assertEqual(check["env"]["CHECK_EXPORT_TYPES"], "${{ inputs.check_export_types }}")
-        self.assertEqual(check["run"], 'bash .github/scripts/ci/check_generated.sh --check-export-types "$CHECK_EXPORT_TYPES"')
+        self.assertEqual(check["run"], "bash .github/scripts/ci/check_generated.sh")
 
     def test_web_builds_share_one_action(self):
         for path, job_name in ((WEB_BUILD_WORKFLOW_PATH, "build-web"),

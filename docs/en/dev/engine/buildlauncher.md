@@ -25,6 +25,13 @@ The command freezes `GOWORK` and `GOFLAGS` for the invocation and verifies the
 module selection and graph metadata before and after both Go builds. The built
 bridge and payload are content-digested.
 
+If the project uses `replace` to select an SPX checkout, Go ignores the
+checkout's own `replace` directives. For a local ixgo2 dependency, the launcher
+respects an explicit project or workspace mapping first. Otherwise it checks
+`IXGO2_ROOT`, then the `ixgo2` directory beside the SPX checkout. A configured
+but invalid path fails the build. The launcher applies the local mapping in a
+temporary module or workspace file, leaving the project's files untouched.
+
 An explicit `SPX_RUNTIME_LOCAL_MANIFEST` or `SPX_RUNTIME_ASSET_DIR` takes
 priority and fails closed. Otherwise, the command uses the verified release
 cache and download first. When the selected SPX module is a source checkout,

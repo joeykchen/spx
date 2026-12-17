@@ -165,3 +165,15 @@ test('recursive deletion propagates child errors', () => {
 
     assert.throws(() => runner.engine.deleteAssetsData('engine', ['tree']), error)
 })
+
+test('sends XGo helpers, classes, and project JSON to the compiler without binary assets', () => {
+    const { runner } = newRunner()
+    const scripts = ['main.spx', 'helper.xgo', 'func.gop', 'Worker.gox', 'assets/index.json']
+    const files = Object.fromEntries([...scripts, 'assets/image.png'].map(name => [name, file(1, name)]))
+    runner.workerMode = true
+    runner.buildGame(files)
+    assert.deepEqual(Object.keys(runner.nonAssetFiles), scripts)
+    for (const name of scripts) {
+        assert.equal(Buffer.from(runner.nonAssetFiles[name]).toString(), name)
+    }
+})

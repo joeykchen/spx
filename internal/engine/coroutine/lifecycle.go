@@ -122,6 +122,7 @@ func (p *Scheduler) publishThreads(threads []Thread) {
 
 func (p *Scheduler) runThread(th Thread, fn func(Thread), cleanup func()) {
 	gid := gid.Get()
+	th.goroutineID = gid
 	p.goroutineThreads.Store(gid, th)
 	p.acquire(th)
 	defer func() {

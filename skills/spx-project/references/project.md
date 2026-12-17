@@ -42,7 +42,7 @@ spx runweb --path ./my-game     # Preview on the Web
 
 Exercise the changed interaction in the target runtime to check asset loading and behavior.
 To compile the three reference tutorials without launching Godot, run
-`go test ./pkg/ispx -run '^TestProjectTutorials$'` from the checkout root.
+`go test ./pkg/ispx/compiler -run '^TestOriginalSPXProjects$'` from the checkout root.
 
 ## Steer and score
 

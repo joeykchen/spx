@@ -109,7 +109,10 @@ Examples:
 
     #CMDNAME init                         # Create a project in current path
     #CMDNAME init ./test/demo01           # Create a project at path ./test/demo01
-    #CMDNAME run --path ./myproject       # Run project in interpreted mode
+    #CMDNAME run --path ./myproject       # Run project with ixgo2
+    #CMDNAME run --mode web              # Preview this project in the browser
+    #CMDNAME run --mode web -o ./out --path ./myproject # Export with ixgo2
+    #CMDNAME run --mode builder -o ./site --path ./myproject # Stage a site with prebuilt Wasm
     #CMDNAME runnative --path ./myproject # Run project with the native PC runtime
     #CMDNAME build --servermode           # Build in server mode
     #CMDNAME runweb --debugweb            # Run web server with debug service
@@ -144,10 +147,10 @@ func (cmd *CmdTool) initializeFlags() *bool {
 	f.BoolVar(&cmd.Args.DebugWebService, "debugweb", false, "open debug web service")
 	f.BoolVar(&cmd.Args.FullScreen, "fullscreen", false, "full screen")
 	f.StringVar(&cmd.Args.Build, "build", "normal", "build mode: normal or fast")
-	f.StringVar(&cmd.Args.Mode, "mode", "none", "mode: none, worker, minigame")
+	f.StringVar(&cmd.Args.Mode, "mode", "none", "run: web to preview, web -o to export, builder -o to stage prebuilt files, default desktop. Other commands: none, worker, minigame")
 	f.BoolVar(&cmd.Args.Movie, "movie", false, "record movie mode")
 	f.BoolVar(&cmd.Args.Verbose, "v", false, "print verbose information")
-	f.StringVar(&cmd.Args.Output, "o", "", "launcher output path (buildlauncher)")
+	f.StringVar(&cmd.Args.Output, "o", "", "output path (buildlauncher or run)")
 	return help
 }
 
@@ -159,12 +162,45 @@ func (cmd *CmdTool) parseCommandLineArgs(help *bool) error {
 	}
 
 	cmd.Args.CmdName = os.Args[1]
+	switch cmd.Args.CmdName {
+	case "run", "debug", "runweb", "exportweb", "runwebworker", "exportwebworker", "exportminigame", "exportminiprogram":
+		cmd.bindIxgo2Flags(flag.CommandLine)
+	}
 	if err := flag.CommandLine.Parse(os.Args[2:]); err != nil {
 		return err
 	}
 
 	if *help {
 		cmd.Args.CmdName = "help"
+		return nil
+	}
+	if cmd.Args.Mode == "builder" || (cmd.Args.CmdName == "run" && cmd.Args.Mode == "web") {
+		if cmd.Args.CmdName != "run" {
+			return fmt.Errorf("--mode builder requires the run command")
+		}
+		var unsupported string
+		flag.CommandLine.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "mode", "spx", "path", "o", "v":
+			case "headless":
+				if cmd.Args.Mode != "web" || cmd.Args.Output != "" {
+					unsupported = f.Name
+				}
+			default:
+				unsupported = f.Name
+			}
+		})
+		if unsupported != "" {
+			return fmt.Errorf("--%s is not supported by --mode %s", unsupported, cmd.Args.Mode)
+		}
+	}
+	if cmd.Args.CmdName == "run" && !cmd.Args.Movie {
+		tail := flag.Args()
+		if len(tail) > 0 && !strings.HasPrefix(tail[0], "-") && cmd.Args.Path == "." {
+			cmd.Args.Path = tail[0]
+			tail = tail[1:]
+		}
+		cmd.ixrun.tail = tail
 	}
 	return nil
 }

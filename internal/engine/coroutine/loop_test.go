@@ -120,6 +120,22 @@ func TestLoopContinuationAdmitsPassiveRoundWait(t *testing.T) {
 	}
 }
 
+func TestLoopDeadlineExcludesExactBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		scheduler := New(nil)
+		scheduler.roundJobs.pushBack(&waitJob{thread: scheduler.newThread("loop"), kind: waitLoop})
+		state := updateState{frame: 1, workDeadline: time.Now().Add(loopWorkBudget)}
+		time.Sleep(loopWorkBudget)
+		if scheduler.queueNextRound(&state) {
+			t.Fatal("admitted a round at its deadline")
+		}
+		state.workDeadline = state.workDeadline.Add(time.Nanosecond)
+		if !scheduler.queueNextRound(&state) {
+			t.Fatal("rejected a round before its deadline")
+		}
+	})
+}
+
 func TestCanceledLoopDoesNotAdmitPassiveRoundWait(t *testing.T) {
 	scheduler := New(nil)
 	clock.Start()

@@ -25,6 +25,9 @@ case "$profile" in
     ai) module_dir="$script_dir/ai" ;;
     *) echo "Invalid SPX_ISPX_PROFILE: $profile (expected base or ai)" >&2; exit 2 ;;
 esac
+spx_root="$(cd -- "$script_dir/../.." && pwd -P)"
+. "$spx_root/tools/ixgo2/workspace.sh"
+ixgo2_workspace "$spx_root" "$module_dir"
 cd -- "$module_dir"
 
-GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o "$script_dir/ispx.wasm" .
+GOOS=js GOARCH=wasm go build -tags ixgo2_noreflect -trimpath -ldflags "-s -w" -o "$script_dir/ispx.wasm" .

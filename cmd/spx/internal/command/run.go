@@ -61,15 +61,20 @@ func (cmd *CmdTool) RunInterpreted(pargs ...string) error {
 }
 
 func (cmd *CmdTool) RunWeb() error {
-	return runWebCommand(func() error {
-		return cmd.installRepoWebRuntime(webNormalMode)
-	}, cmd.ExportWeb, cmd.runWebServer)
+	return cmd.runWeb(webNormalMode, cmd.ExportWeb)
 }
 
 func (cmd *CmdTool) RunWebWorker() error {
+	return cmd.runWeb(webWorkerMode, cmd.ExportWebWorker)
+}
+
+func (cmd *CmdTool) runWeb(mode string, export func() error) error {
 	return runWebCommand(func() error {
-		return cmd.installRepoWebRuntime(webWorkerMode)
-	}, cmd.ExportWebWorker, cmd.runWebServer)
+		if cmd.ixrun.spx != "" {
+			return nil
+		}
+		return cmd.installRepoWebRuntime(mode)
+	}, export, cmd.runWebServer)
 }
 
 func (cmd *CmdTool) StopWeb() error {
@@ -77,7 +82,11 @@ func (cmd *CmdTool) StopWeb() error {
 }
 
 func (cmd *CmdTool) runInterpretedEngine(runtimePath, bridgePath, engineKind string, pargs ...string) error {
-	roots := cmd.interpretedRoots()
+	return cmd.runEngineSession(cmd.runtimeTempDir(), runtimePath, bridgePath, engineKind, pargs...)
+}
+
+func (cmd *CmdTool) runEngineSession(session, runtimePath, bridgePath, engineKind string, pargs ...string) error {
+	roots := cmd.interpretedRootsFor(session)
 	if err := interpsession.PrepareSession(interpsession.SessionConfig{
 		Roots: roots, BridgePath: bridgePath,
 	}); err != nil {
@@ -102,6 +111,13 @@ func (cmd *CmdTool) resolveInterpretedRuntimeAssets() (launchpack.Assets, error)
 	if err != nil {
 		return launchpack.Assets{}, err
 	}
+	if cmd.ixrun.spx != "" {
+		assets, err := cmd.sourceRuntime(names)
+		if err != nil {
+			return launchpack.Assets{}, fmt.Errorf("interpreted runtime assets not available: %w", err)
+		}
+		return assets, nil
+	}
 	embeddedDir, embedded, err := runtimeasset.Prepare(cmd.Version, names.Engine, names.Pack, names.Bridge)
 	if err != nil {
 		return launchpack.Assets{}, fmt.Errorf("prepare embedded runtime assets: %w", err)
@@ -122,10 +138,14 @@ func (cmd *CmdTool) runtimeTempDir() string {
 }
 
 func (cmd *CmdTool) interpretedRoots() interpsession.Roots {
+	return cmd.interpretedRootsFor(cmd.runtimeTempDir())
+}
+
+func (cmd *CmdTool) interpretedRootsFor(session string) interpsession.Roots {
 	return interpsession.Roots{
 		ProjectDir: cmd.TargetDir,
 		AssetDir:   filepath.Join(cmd.TargetDir, "assets"),
-		SessionDir: cmd.runtimeTempDir(),
+		SessionDir: session,
 	}
 }
 

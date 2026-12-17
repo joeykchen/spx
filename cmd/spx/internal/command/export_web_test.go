@@ -80,7 +80,7 @@ func TestExportWebUsesInstalledRuntimeWithoutProjectBuild(t *testing.T) {
 	t.Setenv("GOPATH", goPath)
 	t.Setenv("GODEBUG", os.Getenv("GODEBUG"))
 
-	setTestCommandLine(t, "spx", "exportweb", "--path", projectRoot)
+	setTestCommandLine(t, "spx", "exportweb", "--spx=", "--path", projectRoot)
 
 	cmd := &CmdTool{PlatformFS: webExportTestFS}
 	if err := cmd.RunCmd("spx", ".spx", "test", webExportTestFS, "template/project", "project"); err != nil {
@@ -173,7 +173,7 @@ func TestExportWebAcceptsSymlinkProjectPath(t *testing.T) {
 			}
 			t.Setenv("GOPATH", filepath.Dir(cmd.GoBinPath))
 			t.Setenv("GODEBUG", os.Getenv("GODEBUG"))
-			setTestCommandLine(t, "spx", "exportweb", "--path", projectPath)
+			setTestCommandLine(t, "spx", "exportweb", "--spx=", "--path", projectPath)
 
 			err := cmd.RunCmd("spx", ".spx", "test", webExportTestFS, "template/project", "project")
 			assertWorkingDirectory(t, before)
@@ -1219,4 +1219,37 @@ func newWebExportFixture(t *testing.T, mode string) *CmdTool {
 		writeCommandTestFile(t, name, content)
 	}
 	return cmd
+}
+
+func TestWebExportSelectsMatchingIxgo2Assets(t *testing.T) {
+	for _, debug := range []bool{false, true} {
+		cmd := newWebExportFixture(t, webNormalMode)
+		root := t.TempDir()
+		t.Setenv("IXGO2_BUILDER_WASM", "")
+		t.Setenv("IXGO2_ROOT", "")
+		t.Setenv("SPX_ROOT", root)
+		t.Setenv("GOPATH", filepath.Dir(cmd.GoBinPath))
+		t.Setenv("GODEBUG", os.Getenv("GODEBUG"))
+		writeIxWebHost(t, filepath.Join(root, "bin/ispx.wasm"))
+		writeCommandTestFile(t, filepath.Join(root, "cmd/ispx/web/game.js"), "matching JS")
+		writeCommandTestFile(t, filepath.Join(root, "bin/ispx.wasm.br"), "stale")
+		writeCommandTestFile(t, filepath.Join(cmd.GoBinPath, "ispx.wasm.br"), "installed")
+		args := []string{"spx", "exportweb", "--path", cmd.TargetDir}
+		want := map[string]string{"ispx.wasm": "ixgo2", "go.wasm.exec.js": "matching Go loader", "game.js": "matching JS"}
+		if debug {
+			args = append(args, "--debugweb")
+		}
+		setTestCommandLine(t, args...)
+		if err := cmd.RunCmd("spx", ".spx", "test", webExportTestFS, "template/project", "project"); err != nil {
+			t.Fatal(err)
+		}
+		for name, expected := range want {
+			if got := readTestFile(t, filepath.Join(cmd.WebDir, name)); got != expected {
+				t.Errorf("debug %v, %s = %q, want %q", debug, name, got, expected)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(cmd.WebDir, "ispx.wasm.br")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected compressed runtime: %v", err)
+		}
+	}
 }
