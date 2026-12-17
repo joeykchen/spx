@@ -1,16 +1,20 @@
 #!/bin/bash
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SPX_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 . "$SCRIPT_DIR/../internal/macos_go_toolchain.sh"
-configure_macos_go_toolchain
-cd "$SCRIPT_DIR"
+. "$SPX_ROOT/tools/ixgo2/workspace.sh"
 
 case "$*" in
     "")         target=. ; prefix=gdspx ;;
     --runtime)  target=./runtime ; prefix=gdspx-runtime ;;
     *) echo "Usage: $0 [--runtime]" >&2; exit 2 ;;
 esac
+
+ixgo2_workspace "$SPX_ROOT"
+configure_macos_go_toolchain
+cd "$SCRIPT_DIR"
 
 GOOS="$(go env GOOS)"
 GOARCH="$(go env GOARCH)"

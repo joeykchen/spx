@@ -13,7 +13,7 @@ def main():
     tests = [Path(path).resolve() for path in sys.argv[1:]] if len(sys.argv) > 1 else [
         *sorted(scripts.rglob("*_test.py")),
         root / "cmd/ispx/build_test.py",
-        root / "tools/ixgo2/workspace_test.py",
+        root / "tools/ixgo2/build_test.py",
     ]
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
            "PYTHONPATH": os.pathsep.join(map(str, (scripts, scripts / "ci")))}

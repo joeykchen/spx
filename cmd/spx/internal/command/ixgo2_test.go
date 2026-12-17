@@ -40,7 +40,8 @@ func TestBuildIxgo2Host(t *testing.T) {
 	root, spx := filepath.Join(dir, "custom checkout"), filepath.Join(dir, "spx")
 	tools := filepath.Join(spx, "cmd", "ispx")
 	writeCommandTestFile(t, filepath.Join(spx, "go.mod"), "module example.org/spx\n")
-	writeCommandTestFile(t, filepath.Join(root, "go.mod"), "module github.com/goplus/ixgo2\n\ngo 1.26.0\n")
+	mod := filepath.Join(root, "go.mod")
+	writeCommandTestFile(t, mod, "module example.org/unrelated\n\ngo 1.26.0\n")
 	writeCommandTestFile(t, filepath.Join(root, "runtime", "value.go"), "package runtime\nconst Version = 2\n")
 	const original = "module example.org/host\n\ngo 1.26.0\nrequire github.com/goplus/ixgo2 v0.0.0\nreplace github.com/goplus/ixgo2 => ../../../ixgo2\n"
 	writeCommandTestFile(t, filepath.Join(tools, "go.mod"), original)
@@ -61,6 +62,10 @@ var input string
 func main(){println(ixgo2.Version, input)}`)
 	embedded := filepath.Join(tools, "_script/input.go")
 	writeCommandTestFile(t, embedded, "package example")
+	if _, err := ixWebHost(spx, nil, true); err == nil || !strings.Contains(err.Error(), "IXGO2_ROOT") || !strings.Contains(err.Error(), "github.com/goplus/ixgo2") {
+		t.Fatalf("expected module diagnostic for an unrelated checkout, got %v", err)
+	}
+	writeCommandTestFile(t, mod, "module github.com/goplus/ixgo2\n\ngo 1.26.0\n")
 	wasm, err := ixWebHost(spx, nil, true)
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ if [ "$#" -eq 1 ]; then
     esac
 fi
 
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 case "$profile" in
     base) module_dir="$script_dir" ;;
     ai) module_dir="$script_dir/ai" ;;

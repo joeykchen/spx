@@ -5,7 +5,24 @@ import tempfile
 import unittest
 
 
-class WorkspaceTest(unittest.TestCase):
+class BuildTest(unittest.TestCase):
+    def test_publish_checks_destinations_before_replacing_files(self):
+        script = Path(__file__).resolve().with_name("build.sh")
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "previous build"
+            (out / "ispx.wasm.tags").mkdir(parents=True)
+            files = [out / name for name in ("program.ixb", "ispx.wasm", "wasm_exec.js")]
+            for file in files:
+                file.write_bytes(b"previous")
+            result = subprocess.run(
+                ["sh", script, "--publish", temp, out], env=dict(os.environ, IXGO2_ROOT=""),
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ispx.wasm.tags", result.stderr)
+            for file in files:
+                self.assertEqual(file.read_bytes(), b"previous")
+
     def test_local_interpreter(self):
         script = Path(__file__).resolve().with_name("workspace.sh")
         with tempfile.TemporaryDirectory(prefix="spx workspace ") as temp:
@@ -36,12 +53,12 @@ class WorkspaceTest(unittest.TestCase):
                 return result
 
             query = "go list -m -f '{{.Dir}}' " + module
-            result = execute(interpreter.name, f'cd "$SPX_ROOT"; {query}; cd cmd/ispx; {query}')
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.splitlines(), [str(interpreter)] * 2)
-            result = execute(interpreter.name, f'cd "$SPX_ROOT/cmd/ispx/ai"; {query}', str(spx / "cmd/ispx/ai"))
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip(), str(interpreter))
+            for host, extra in (("", []), ("cmd/ispx", ["sample.org/web"]), ("cmd/ispx/ai", ["sample.org/ai"])):
+                with self.subTest(host=host):
+                    command = f'cd "$SPX_ROOT"; go list -m; cd "{host or "."}"; {query}'
+                    result = execute(interpreter.name, command, str(spx / host) if host else "")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), ["sample.org/spx", *extra, str(interpreter)])
             self.assertEqual(execute("", 'echo "$GOWORK"').stdout, "off\n")
             self.assertEqual(execute(str(interpreter), "exit 42").returncode, 42)
             for invalid in ["missing", spx.name]:

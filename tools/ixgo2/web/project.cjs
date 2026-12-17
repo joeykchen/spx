@@ -4,13 +4,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
-const {isBuildInput} = require('./builder.js');
+const {isSourceInput} = require('./builder.js');
+const isBuildInput = name => name === 'program.ixb' || isSourceInput(name);
 
 const runnerFiles = ['runner.html', 'game.js', 'capture.js', 'input-session.js', 'worker.message.manager.js'];
 const engineFiles = ['engine.js', 'engine.wasm', 'engine.zip', 'engine.audio.worklet.js', 'engine.audio.position.worklet.js'];
 const previewFiles = ['index.html', 'instance.js', 'preview.js', 'builder.js'];
 const sharedFiles = [...runnerFiles, 'go.wasm.exec.js', ...engineFiles];
 const sha = bytes => createHash('sha256').update(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes).digest('hex');
+
+function entryHashes(files) {
+  const hashes = {};
+  if (files['main.spx']) hashes.mainSHA = sha(files['main.spx'].content);
+  if (files['program.ixb']) hashes.bytecodeSHA = sha(files['program.ixb'].content);
+  return hashes;
+}
 
 function scanProject(root) {
   const entries = [];
@@ -40,4 +48,4 @@ function readProject(root, entries = scanProject(root)) {
   return files;
 }
 
-module.exports = {isBuildInput, runnerFiles, engineFiles, previewFiles, sharedFiles, sha, scanProject, readProject};
+module.exports = {isBuildInput, runnerFiles, engineFiles, previewFiles, sharedFiles, sha, entryHashes, scanProject, readProject};

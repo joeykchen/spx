@@ -59,7 +59,7 @@
         const parts = file.webkitRelativePath.split('/');
         if (parts.shift() !== name || parts.some(p => !p || p.startsWith('.'))) continue;
         const key = parts.join('/');
-        if (!key.startsWith('assets/') && !(parts.length === 1 && connectBuilder.isBuildInput(key))) continue;
+        if (!key.startsWith('assets/') && !(parts.length === 1 && connectBuilder.isSourceInput(key))) continue;
         files[key] = {content: await file.arrayBuffer(), lastModified:file.lastModified};
       }
       if (!files['main.spx'] || !(files['assets/index.json'] || files['assets/index_pack.json'])) {

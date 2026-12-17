@@ -9,9 +9,10 @@ spx - A Scratch Compatible 2D Game Engine
 
 ## Run with ixgo2
 
-Keep the independent ixgo2 checkout at `../ixgo2` or set `IXGO2_ROOT` to
-its absolute path for the CLI, `make generate-runtime` and
-`./tools/ixgo2/build.sh`. Use Go 1.26 and the
+Keep the independent ixgo2 checkout at `../ixgo2`. The CLI, binding generator
+and desktop and Web build scripts also accept `IXGO2_ROOT` pointing to a
+different checkout. Direct Go commands use your workspace or `go.mod`.
+Use Go 1.26 and the
 [matching SPX runtimes](internal/release/runtime.lock.json). Web export also
 requires Node.js 22 or newer. Run these commands from the SPX repository.
 
@@ -20,8 +21,8 @@ go build -o bin/spx ./cmd/spx
 PATH="$PWD/bin:$PATH" spx run --path ./tutorial/01-Weather
 ```
 
-The CLI builds each host on first use. Desktop and Web use the same
-`ispx.Compile` entry point and read the original project scripts.
+The CLI builds each host on first use. Desktop and Web previews read the
+original project scripts through the [SPX compiler](pkg/ispx/compiler).
 On the Web, the browser compiles the scripts when it loads the project.
 
 ```sh

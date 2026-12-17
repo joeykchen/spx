@@ -12,9 +12,29 @@ import (
 	"strings"
 
 	"github.com/goplus/spx/v4/internal/base/fileutil"
+	"golang.org/x/mod/modfile"
 )
 
-const ixHostTags = "ixgo2_noreflect"
+const (
+	ixHostTags      = "ixgo2_noreflect"
+	ixgo2ModulePath = "github.com/goplus/ixgo2"
+)
+
+// A local Go replacement can silently substitute an unrelated module.
+func ixgo2ModuleDir(root string) (string, error) {
+	dir, err := canonicalDirectory(root)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return "", err
+	}
+	if modfile.ModulePath(data) != ixgo2ModulePath {
+		return "", fmt.Errorf("expected module %s in %s", ixgo2ModulePath, dir)
+	}
+	return dir, nil
+}
 
 // Let the Go build cache track source dependencies, including go:embed and
 // local modules. Standalone installations can use a matching prebuilt host.
@@ -75,7 +95,7 @@ func buildIxHost(spx, out string, web bool) error {
 	}
 	work := "off"
 	if root := os.Getenv("IXGO2_ROOT"); root != "" {
-		root, err := canonicalDirectory(root)
+		root, err := ixgo2ModuleDir(root)
 		if err != nil {
 			return fmt.Errorf("IXGO2_ROOT: %w", err)
 		}
@@ -85,7 +105,7 @@ func buildIxHost(spx, out string, web bool) error {
 		}
 		defer os.RemoveAll(dir)
 		work = filepath.Join(dir, "go.work")
-		config := fmt.Sprintf("go 1.26.0\nuse %q\nreplace github.com/goplus/ixgo2 => %q\n", filepath.ToSlash(module), filepath.ToSlash(root))
+		config := fmt.Sprintf("go 1.26.0\nuse %q\nreplace %s => %q\n", filepath.ToSlash(module), ixgo2ModulePath, filepath.ToSlash(root))
 		if err := os.WriteFile(work, []byte(config), 0600); err != nil {
 			return err
 		}

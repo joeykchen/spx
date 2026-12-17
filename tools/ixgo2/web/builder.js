@@ -4,7 +4,7 @@
 // the same dictionary of project bytes and per-file timestamps as Builder.
 (function(host) {
   const isScript = name => /\.(spx|xgo|gop|gox)$/.test(name);
-  const isBuildInput = name => name === 'program.ixb' || isScript(name) || name.endsWith('.json');
+  const isSourceInput = name => isScript(name) || name.endsWith('.json');
   const measurements = new Map([
     ['tick_particles_1a092697', 'ticks'],
     ['render_entire_screen_ae2cb0a6', 'draws']
@@ -164,7 +164,6 @@
       get samples() {return samples;}, get all() {return all;},
       get instance() {return logic;}, reset};
   }
-  // Node packaging and the browser picker accept the same script names.
-  if (typeof module !== 'undefined' && module.exports) module.exports = {isScript, isBuildInput};
-  else host.connectBuilder = Object.assign(connect, {isScript, isBuildInput});
+  if (typeof module !== 'undefined' && module.exports) module.exports = {isScript, isSourceInput};
+  else host.connectBuilder = Object.assign(connect, {isScript, isSourceInput});
 })(globalThis);

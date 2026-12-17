@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const {loadRunner, observeBuild, fail} = require('./headless.cjs');
-const {readProject, scanProject, sha} = require('./project.cjs');
+const {readProject, scanProject, sha, entryHashes} = require('./project.cjs');
 const base = path.resolve(process.argv[2]);
 const seconds = Number(process.argv[3] || 2);
 const mode = process.argv[4] || 'start';
@@ -146,7 +146,7 @@ async function compareGame(initMs, start) {
     return {count:ts.length, hz:ts.length/elapsed, median:percentile(.5), p95:percentile(.95), max:gaps.at(-1) ?? null};
   };
   const result={runtime:driver.marker,wasmHash,scenario:mode,maxFPS:JSON.parse(new TextDecoder().decode(files['assets/index.json'].content)).maxFPS,files:Object.keys(files).length,
-    mainSHA:sha(files['main.spx'].content),
+    ...entryHashes(files),
     initEngineMs:initMs, initGameToFirstUpdateMs:warm-start, firstBorderMs:firstBorder-start,
     waitedMs:sampleOrigin-warm,ready:true, elapsed, engine:summarize(samples),frames:summarize(stage),
     callback:callbackStats(),

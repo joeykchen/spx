@@ -38,12 +38,12 @@ func TestLauncherLocalInterpreter(t *testing.T) {
 			mod := filepath.Join(game, "go.mod")
 			text := "module example.com/game\ngo 1.25.0\nrequire " + spxModulePath + " v4.0.0\nreplace " + spxModulePath + " => ../spx\n"
 			if tc.replace != "" {
-				text += "replace " + launcherInterpreterPath + " => ../" + tc.replace + "\n"
+				text += "replace " + ixgo2ModulePath + " => ../" + tc.replace + "\n"
 			}
 			writeCommandTestFile(t, mod, text)
 			writeCommandTestFile(t, filepath.Join(root, "spx", "go.mod"),
-				"module "+spxModulePath+"\ngo 1.26.0\nrequire "+launcherInterpreterPath+" v0.0.0\n")
-			const interpreterMod = "module " + launcherInterpreterPath + "\ngo 1.26.0\n"
+				"module "+spxModulePath+"\ngo 1.26.0\nrequire "+ixgo2ModulePath+" v0.0.0\n")
+			const interpreterMod = "module " + ixgo2ModulePath + "\ngo 1.26.0\n"
 			for _, name := range []string{"ixgo2", "other"} {
 				writeCommandTestFile(t, filepath.Join(root, name, "go.mod"), interpreterMod)
 			}
@@ -74,7 +74,7 @@ func TestLauncherLocalInterpreter(t *testing.T) {
 						scratch = path
 					}
 				}
-				dep, err := queryListedModule(t.Context(), q, launcherInterpreterPath)
+				dep, err := queryListedModule(t.Context(), q, ixgo2ModulePath)
 				if err == nil && filepath.Clean(dep.Dir) != want {
 					t.Fatalf("selected %q, want %q", dep.Dir, want)
 				}

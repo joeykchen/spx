@@ -37,24 +37,22 @@ if [ "$out" = --test ] && [ -z "$project" ]; then
 fi
 mkdir -p "$out"
 out=$(CDPATH='' cd "$out" && pwd -P)
+# Check every destination before replacing any part of a previous build.
+set -- ispx.wasm wasm_exec.js ispx.wasm.tags
+if [ -n "$project" ]; then set -- program.ixb "$@"; fi
+for file do
+    if [ -e "$out/$file" ] && [ ! -f "$out/$file" ]; then
+        echo "Expected a file at $out/$file" >&2
+        exit 1
+    fi
+done
+
 build_wasm() {
-    dest=$1
-    shift
     GOOS=js GOARCH=wasm CGO_ENABLED=0 go -C "$module" build -mod=readonly -tags "$tags" \
-        -trimpath -buildvcs=false -ldflags='-s -w' -o "$dest/ispx.wasm" "$@"
-    cp -f "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$dest/wasm_exec.js"
-    printf '%s\n' "$tags" > "$dest/ispx.wasm.tags"
+        -trimpath -buildvcs=false -ldflags='-s -w' -o "$work/ispx.wasm" "$@"
 }
 
-if [ -z "$project" ]; then
-    build_wasm "$out" .
-    exit 0
-fi
-
-# Stage all four files before replacing the previous build.
-work=$(mktemp -d "$out/.ispx.XXXXXXXX")
-(
-    trap 'rm -rf "$work"' EXIT
+publish() {
     # Go matches overlay filenames literally. Resolve symlinks the same way
     # in the framework and its nested host module.
     cd -P "$SPX_ROOT"
@@ -66,6 +64,20 @@ work=$(mktemp -d "$out/.ispx.XXXXXXXX")
     fi
     # This project's compiler leaves recursive memoization disabled.
     tags="$tags,ixgo2_nomemo"
-    build_wasm "$work" -overlay="$IXGO2GEN_OVERLAY" ./runtime
-    mv "$work/program.ixb" "$work/ispx.wasm" "$work/ispx.wasm.tags" "$work/wasm_exec.js" "$out/"
+    build_wasm -overlay="$IXGO2GEN_OVERLAY" ./runtime
+}
+
+# Stage on the destination filesystem and install the readiness marker last.
+(
+    work=$(mktemp -d "$out/.ispx.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    if [ -n "$project" ]; then
+        publish
+    else
+        build_wasm .
+    fi
+    cp "$(go -C "$module" env GOROOT)/lib/wasm/wasm_exec.js" "$work/wasm_exec.js"
+    printf '%s\n' "$tags" > "$work/ispx.wasm.tags"
+    cd "$work"
+    mv "$@" "$out/"
 )

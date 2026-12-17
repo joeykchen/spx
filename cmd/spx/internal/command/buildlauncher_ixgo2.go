@@ -13,8 +13,6 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-const launcherInterpreterPath = "github.com/goplus/ixgo2"
-
 type launcherInterpreter struct {
 	dir    string
 	inject bool
@@ -30,7 +28,7 @@ func (q launcherGraphQuery) localInterpreter(ctx context.Context, spx launcherMo
 	// The placeholder need not exist in the module cache or on a proxy.
 	q.graphFlags = append(slices.Clone(q.graphFlags), "-mod=readonly", "-e")
 	q.env = append(slices.Clone(q.env), "GOPROXY=off")
-	dep, err := queryListedModule(ctx, q, launcherInterpreterPath)
+	dep, err := queryListedModule(ctx, q, ixgo2ModulePath)
 	if err != nil {
 		return launcherInterpreter{}, err
 	}
@@ -45,16 +43,9 @@ func (q launcherGraphQuery) localInterpreter(ctx context.Context, spx launcherMo
 	if root == "" {
 		root = filepath.Join(spx.LocalDir, "..", "ixgo2")
 	}
-	dir, err := canonicalDirectory(root)
+	dir, err := ixgo2ModuleDir(root)
 	if err != nil {
 		return launcherInterpreter{}, fmt.Errorf("locate ixgo2 (check IXGO2_ROOT or ../ixgo2): %w", err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return launcherInterpreter{}, err
-	}
-	if modfile.ModulePath(data) != launcherInterpreterPath {
-		return launcherInterpreter{}, fmt.Errorf("expected module %s in %s", launcherInterpreterPath, dir)
 	}
 	return launcherInterpreter{dir: dir, inject: true}, nil
 }
@@ -110,7 +101,7 @@ func (q launcherGraphQuery) withInterpreter(interpreter launcherInterpreter, run
 		}
 	}
 	if interpreter.inject {
-		data = fmt.Appendf(data, "\nreplace %s => %q\n", launcherInterpreterPath, filepath.ToSlash(interpreter.dir))
+		data = fmt.Appendf(data, "\nreplace %s => %q\n", ixgo2ModulePath, filepath.ToSlash(interpreter.dir))
 	}
 	if err := os.WriteFile(dst, data, 0600); err != nil {
 		return err

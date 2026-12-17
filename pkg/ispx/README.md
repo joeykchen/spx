@@ -199,7 +199,7 @@ make generate-runtime
 ./tools/ixgo2/build.sh
 ```
 
-指定 `IXGO2_ROOT` 后，`make generate-runtime`、`./tools/ixgo2/build.sh` 和 `bash cmd/ispx/build.sh` 会创建临时 Go 工作区，命令退出时自动清理。直接执行 `go` 命令仍按当前工作区或 `go.mod` 解析模块。
+指定 `IXGO2_ROOT` 后，生成绑定、构建桌面宿主（`bash cmd/ispxnative/build.sh` 或加 `--runtime`）和构建 Web 宿主（`bash cmd/ispx/build.sh` 或 `./tools/ixgo2/build.sh`）都会使用临时 Go 工作区。相对路径从运行命令的目录解析，命令退出时自动清理工作区。直接执行 `go` 命令仍按当前工作区或 `go.mod` 解析模块。
 
 在仓库根目录运行以下命令，可用锁定的 Go 工具链校验生成物，保留本地文件不变。基础版检查绑定、动态类和类型归档。可选的 Builder AI 扩展单独检查。
 

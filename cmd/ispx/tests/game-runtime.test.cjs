@@ -161,6 +161,21 @@ test('forwards scripts, JSON and the root bytecode image to the interpreter', ()
     assert.deepEqual(Buffer.from(inputs['program.ixb']), image.content)
 })
 
+test('Sand reports identify source and published inputs independently', () => {
+    const { entryHashes, isBuildInput, sha } = require('../../../tools/ixgo2/web/project.cjs')
+    const { isSourceInput } = require('../../../tools/ixgo2/web/builder.js')
+    const source = { 'main.spx': { content: Buffer.from('run') } }
+    const image = { 'program.ixb': { content: Buffer.from([0, 255]) } }
+    const mainSHA = sha(source['main.spx'].content)
+    const bytecodeSHA = sha(image['program.ixb'].content)
+    assert.deepEqual(entryHashes(source), { mainSHA })
+    assert.deepEqual(entryHashes(image), { bytecodeSHA })
+    assert.deepEqual(entryHashes({ ...source, ...image }), { mainSHA, bytecodeSHA })
+    const names = ['main.spx', 'program.ixb', 'assets/program.ixb']
+    assert.deepEqual(names.filter(isBuildInput), ['main.spx', 'program.ixb'])
+    assert.deepEqual(names.filter(isSourceInput), ['main.spx'])
+})
+
 for (const mode of ['normal', 'miniprogram', 'worker', 'minigame']) {
     test(`preserves runtime bootstrap and project startup in ${mode} mode`, async () => {
         const { runner, context, calls, downloads, progress } = newRunner(mode)
