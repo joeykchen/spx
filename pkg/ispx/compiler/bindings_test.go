@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
 	hostrt "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func mustCompileGo(t testing.TB, filename, source string, bindings ixgo2.Bindings) *ixgo2.Program {

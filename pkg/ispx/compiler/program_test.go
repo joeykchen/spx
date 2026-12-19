@@ -10,11 +10,11 @@ import (
 	"testing"
 	"testing/fstest"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 const spxPath = project.SPXPath

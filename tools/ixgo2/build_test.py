@@ -28,7 +28,7 @@ class BuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="spx workspace ") as temp:
             base = Path(temp).resolve()
             spx, interpreter = base / "spx", base / "custom @ixgo2"
-            module = "github.com/goplus/ixgo2"
+            module = "github.com/joeykchen/ixgo2"
             for path, name in (
                 (spx, "sample.org/spx"),
                 (spx / "cmd/ispx", "sample.org/web"),
@@ -38,7 +38,7 @@ class BuildTest(unittest.TestCase):
                 path.mkdir(parents=True)
                 text = f"module {name}\n\ngo 1.26.0\n"
                 if name != module:
-                    text += f"require {module} v0.0.0\nreplace {module} => ../missing\n"
+                    text += f"require {module} v0.1.0\n"
                 (path / "go.mod").write_text(text)
             original = {p: p.read_bytes() for p in base.rglob("go.mod")}
 
@@ -65,6 +65,7 @@ class BuildTest(unittest.TestCase):
                 result = execute(invalid, "true")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("IXGO2_ROOT", result.stderr)
+                self.assertIn(module, result.stderr)
                 self.assertIn(invalid, result.stderr)
 
 

@@ -8,8 +8,8 @@ import (
 	"path"
 	"strings"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 var logRuntimePanic = newPanicHandler(os.Stdout)

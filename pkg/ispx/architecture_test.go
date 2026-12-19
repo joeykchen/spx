@@ -13,7 +13,7 @@ import (
 // even when other commands in the same module compile scripts.
 func TestRuntimeImports(t *testing.T) {
 	const spx = "github.com/goplus/spx/v4/pkg/ispx/"
-	const ixgo = "github.com/goplus/ixgo2/"
+	const ixgo = "github.com/joeykchen/ixgo2/"
 	for _, tc := range []struct{ target, path string }{
 		{"native", "../../cmd/ispxnative/runtime"},
 		{"wasm", "./web"},

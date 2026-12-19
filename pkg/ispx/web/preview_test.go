@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	spxfs "github.com/goplus/spx/v4/fs"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func waitBinding(started chan<- struct{}, release <-chan struct{}) compiler.Option {

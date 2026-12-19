@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/goplus/builder/tools/ai"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type testTransport struct {

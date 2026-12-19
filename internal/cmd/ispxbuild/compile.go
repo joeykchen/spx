@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goplus/ixgo2/fsys"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	"github.com/joeykchen/ixgo2/fsys"
 )
 
 func Main(host string, register ispx.Registration, opts ...compiler.Option) {

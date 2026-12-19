@@ -9,9 +9,10 @@ spx - A Scratch Compatible 2D Game Engine
 
 ## Run with ixgo2
 
-Keep the independent ixgo2 checkout at `../ixgo2`. The CLI, binding generator
-and desktop and Web build scripts also accept `IXGO2_ROOT` pointing to a
-different checkout. Direct Go commands use your workspace or `go.mod`.
+SPX pins [ixgo2](https://github.com/joeykchen/ixgo2) in `go.mod`.
+To test local changes, set `IXGO2_ROOT` to your ixgo2 checkout for the CLI,
+binding generator and desktop and Web build scripts. Direct Go commands
+use your workspace or `go.mod`.
 Use Go 1.26 and the
 [matching SPX runtimes](internal/release/runtime.lock.json). Web export also
 requires Node.js 22 or newer. Run these commands from the SPX repository.

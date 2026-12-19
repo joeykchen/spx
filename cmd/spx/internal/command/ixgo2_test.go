@@ -43,7 +43,7 @@ func TestBuildIxgo2Host(t *testing.T) {
 	mod := filepath.Join(root, "go.mod")
 	writeCommandTestFile(t, mod, "module example.org/unrelated\n\ngo 1.26.0\n")
 	writeCommandTestFile(t, filepath.Join(root, "runtime", "value.go"), "package runtime\nconst Version = 2\n")
-	const original = "module example.org/host\n\ngo 1.26.0\nrequire github.com/goplus/ixgo2 v0.0.0\nreplace github.com/goplus/ixgo2 => ../../../ixgo2\n"
+	const original = "module example.org/host\n\ngo 1.26.0\nrequire " + ixgo2ModulePath + " v0.1.0\nreplace " + ixgo2ModulePath + " => ../../../local\n"
 	writeCommandTestFile(t, filepath.Join(tools, "go.mod"), original)
 	t.Setenv("IXGO2_BUILDER_WASM", "")
 	t.Setenv("IXGO2_ROOT", root)
@@ -55,17 +55,17 @@ func TestBuildIxgo2Host(t *testing.T) {
 package main
 import (
  _ "embed"
- ixgo2 "github.com/goplus/ixgo2/runtime"
+ ixgo2 "`+ixgo2ModulePath+`/runtime"
 )
 //go:embed _script/input.go
 var input string
 func main(){println(ixgo2.Version, input)}`)
 	embedded := filepath.Join(tools, "_script/input.go")
 	writeCommandTestFile(t, embedded, "package example")
-	if _, err := ixWebHost(spx, nil, true); err == nil || !strings.Contains(err.Error(), "IXGO2_ROOT") || !strings.Contains(err.Error(), "github.com/goplus/ixgo2") {
+	if _, err := ixWebHost(spx, nil, true); err == nil || !strings.Contains(err.Error(), "IXGO2_ROOT") || !strings.Contains(err.Error(), ixgo2ModulePath) {
 		t.Fatalf("expected module diagnostic for an unrelated checkout, got %v", err)
 	}
-	writeCommandTestFile(t, mod, "module github.com/goplus/ixgo2\n\ngo 1.26.0\n")
+	writeCommandTestFile(t, mod, "module "+ixgo2ModulePath+"\n\ngo 1.26.0\n")
 	wasm, err := ixWebHost(spx, nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -77,16 +77,17 @@ func main(){println(ixgo2.Version, input)}`)
 		t.Fatal("modified module")
 	}
 
-	// Without an explicit interpreter the valid cache must work offline, but
-	// the same filename from a previous installation must trigger a rebuild.
 	t.Setenv("IXGO2_ROOT", "")
-	if got, err := ixWebHost(spx, nil, true); err != nil || got != wasm {
-		t.Fatalf("reuse: %q %v", got, err)
-	}
+	t.Run("reuse without Go", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		if got, err := ixWebHost(spx, nil, true); err != nil || got != wasm {
+			t.Fatalf("reuse: %q %v", got, err)
+		}
+	})
 	previous := readTestFile(t, wasm)
 	writeCommandTestFile(t, filepath.Join(root, "runtime", "value.go"), "package runtime\nconst Version = 3\n")
 	writeCommandTestFile(t, wasm+".tags", "ixgo2\n")
-	if err := os.Rename(root, filepath.Join(dir, "ixgo2")); err != nil {
+	if err := os.Rename(root, filepath.Join(dir, "local")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ixWebHost(spx, nil, true); err != nil {
@@ -108,7 +109,6 @@ func main(){println(ixgo2.Version, input)}`)
 	if readTestFile(t, wasm) == previous {
 		t.Fatal("reused Wasm with stale go:embed data")
 	}
-
 }
 
 func TestIxDesktopHost(t *testing.T) {

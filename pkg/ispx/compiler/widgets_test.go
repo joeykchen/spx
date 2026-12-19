@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"testing"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/internal/core/clock"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Register fields for an original or a clone. The engine resolves addresses

@@ -3,9 +3,9 @@ module github.com/goplus/spx/v4
 go 1.26.0
 
 require (
-	github.com/goplus/ixgo2 v0.0.0
 	github.com/goplus/mod v0.22.1
 	github.com/goplus/spbase v0.1.1
+	github.com/joeykchen/ixgo2 v0.0.0-20261219031226-025063e0ca3d
 	github.com/visualfc/gid v0.3.6
 	golang.org/x/mobile v0.0.0-20220518205345-8578da9835fd
 	golang.org/x/mod v0.43.0
@@ -20,5 +20,3 @@ require (
 	golang.org/x/image v0.23.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
 )
-
-replace github.com/goplus/ixgo2 => ../ixgo2

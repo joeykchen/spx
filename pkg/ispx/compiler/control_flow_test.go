@@ -5,13 +5,13 @@ import (
 	"testing"
 	"testing/synctest"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/internal/core/clock"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Standalone replays have no scheduler. Replace the same engine call for

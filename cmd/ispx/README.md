@@ -9,8 +9,8 @@ The browser runtime loads that file without linking the compiler.
 | SPX | [main_js.go](main_js.go) | [compiler/main.go](compiler/main.go) | [runtime/main_js.go](runtime/main_js.go) |
 | SPX with Builder AI | [ai/main_js.go](ai/main_js.go) | [ai/compiler/main.go](ai/compiler/main.go) | [ai/runtime/main_js.go](ai/runtime/main_js.go) |
 
-The build scripts use `../ixgo2` by default. Set `IXGO2_ROOT` to use another
-checkout. The base host has no dependency on Builder AI.
+Both hosts pin the same ixgo2 version as SPX. Set `IXGO2_ROOT` to build
+with a local checkout. The base host has no dependency on Builder AI.
 
 The browser assets and JavaScript tests remain shared under `cmd/ispx/web` and `cmd/ispx/tests`.
 

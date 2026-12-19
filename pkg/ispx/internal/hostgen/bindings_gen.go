@@ -4,10 +4,10 @@ package hostgen
 
 import (
 	_ "embed"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
 	ixgenRuntime "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 //go:embed "api.zip"

@@ -17,7 +17,7 @@ import (
 
 const (
 	ixHostTags      = "ixgo2_noreflect"
-	ixgo2ModulePath = "github.com/goplus/ixgo2"
+	ixgo2ModulePath = "github.com/joeykchen/ixgo2"
 )
 
 // A local Go replacement can silently substitute an unrelated module.
@@ -42,8 +42,7 @@ func ixBuildFromSource(root string) bool {
 	if os.Getenv("IXGO2_ROOT") != "" {
 		return true
 	}
-	if !ixRegularFile(filepath.Join(root, "go.mod")) ||
-		!ixRegularFile(filepath.Join(root, "..", "ixgo2", "go.mod")) {
+	if !ixRegularFile(filepath.Join(root, "go.mod")) {
 		return false
 	}
 	_, err := exec.LookPath("go")
@@ -124,7 +123,7 @@ func buildIxHost(spx, out string, web bool) error {
 	cmd.Env = append(cmd.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("build SPX host (check ../ixgo2 or IXGO2_ROOT): %w", err)
+		return fmt.Errorf("build SPX host: %w", err)
 	}
 	if !web {
 		return nil

@@ -6,10 +6,10 @@ require github.com/goplus/spx/v4 v4.0.0
 
 require (
 	github.com/goplus/gogen v1.26.6 // indirect
-	github.com/goplus/ixgo2 v0.0.0 // indirect
 	github.com/goplus/mod v0.22.1 // indirect
 	github.com/goplus/spbase v0.1.1 // indirect
 	github.com/goplus/xgo v1.8.0 // indirect
+	github.com/joeykchen/ixgo2 v0.0.0-20261219031226-025063e0ca3d // indirect
 	github.com/qiniu/x v1.19.3 // indirect
 	github.com/visualfc/gid v0.3.6 // indirect
 	golang.org/x/image v0.23.0 // indirect
@@ -21,5 +21,3 @@ require (
 )
 
 replace github.com/goplus/spx/v4 => ../..
-
-replace github.com/goplus/ixgo2 => ../../../ixgo2

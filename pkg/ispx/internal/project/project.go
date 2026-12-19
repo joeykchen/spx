@@ -4,9 +4,9 @@ package project
 import (
 	"errors"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const SPXPath = "github.com/goplus/spx/v4"

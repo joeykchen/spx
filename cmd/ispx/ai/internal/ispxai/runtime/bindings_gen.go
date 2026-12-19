@@ -4,8 +4,8 @@ package runtime
 
 import (
 	"github.com/goplus/builder/tools/ai"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/reflectx"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"maps"
 	"reflect"
 )

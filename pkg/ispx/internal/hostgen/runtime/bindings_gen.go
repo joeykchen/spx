@@ -4,14 +4,14 @@ package runtime
 
 import (
 	"errors"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	ixgenBase "github.com/goplus/ixgo2/stdlib/xgolib"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/internal/base/numeric"
 	"github.com/goplus/spx/v4/internal/core/scratch"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	"github.com/goplus/spx/v4/pkg/scratchcompat"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	ixgenBase "github.com/joeykchen/ixgo2/stdlib/xgolib"
 )
 
 // Bindings returns a fresh set of explicitly selected host bindings.

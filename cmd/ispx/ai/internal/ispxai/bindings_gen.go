@@ -3,9 +3,9 @@
 package ispxai
 
 import (
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
 	ixgenRuntime "github.com/goplus/spx/v4/cmd/ispx/ai/internal/ispxai/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 // PackagePath is the script import path of this extension.

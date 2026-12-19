@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type eventRecorder struct {

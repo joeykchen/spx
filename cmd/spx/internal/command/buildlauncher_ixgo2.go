@@ -18,14 +18,13 @@ type launcherInterpreter struct {
 	inject bool
 }
 
-// Go ignores replace directives in dependencies. Only supply the unpublished
-// interpreter when the project selects a local SPX and has no mapping of its own.
+// A project or workspace mapping takes precedence over IXGO2_ROOT.
 func (q launcherGraphQuery) localInterpreter(ctx context.Context, spx launcherModuleIdentity) (launcherInterpreter, error) {
-	if spx.Main || spx.LocalDir == "" {
+	root := launcherEnvValue(q.env, "IXGO2_ROOT")
+	if spx.LocalDir == "" || spx.Main && root == "" {
 		return launcherInterpreter{}, nil
 	}
-	// Ask Go to honor version-specific replacements and all workspace modules.
-	// The placeholder need not exist in the module cache or on a proxy.
+	// Inspect replacements without downloading the module being overridden.
 	q.graphFlags = append(slices.Clone(q.graphFlags), "-mod=readonly", "-e")
 	q.env = append(slices.Clone(q.env), "GOPROXY=off")
 	dep, err := queryListedModule(ctx, q, ixgo2ModulePath)
@@ -36,16 +35,12 @@ func (q launcherGraphQuery) localInterpreter(ctx context.Context, spx launcherMo
 		dir, err := canonicalDirectory(dep.Dir)
 		return launcherInterpreter{dir: dir}, err
 	}
-	if dep.Replace != nil || dep.Version != "v0.0.0" {
+	if root == "" || dep.Replace != nil || dep.Version == "" {
 		return launcherInterpreter{}, nil
-	}
-	root := launcherEnvValue(q.env, "IXGO2_ROOT")
-	if root == "" {
-		root = filepath.Join(spx.LocalDir, "..", "ixgo2")
 	}
 	dir, err := ixgo2ModuleDir(root)
 	if err != nil {
-		return launcherInterpreter{}, fmt.Errorf("locate ixgo2 (check IXGO2_ROOT or ../ixgo2): %w", err)
+		return launcherInterpreter{}, fmt.Errorf("IXGO2_ROOT: %w", err)
 	}
 	return launcherInterpreter{dir: dir, inject: true}, nil
 }

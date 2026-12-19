@@ -5,12 +5,12 @@ import (
 	"testing"
 
 	"github.com/goplus/builder/tools/ai"
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/spx/v4/cmd/ispx/ai/internal/ispxai"
 	aibindings "github.com/goplus/spx/v4/cmd/ispx/ai/internal/ispxai/runtime"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestWebInterpreterAutoImportsAI(t *testing.T) {

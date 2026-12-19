@@ -4,9 +4,9 @@ go 1.26.0
 
 require (
 	github.com/goplus/builder/tools/ai v0.0.0-20261028063721-7ed7719569b0
-	github.com/goplus/ixgo2 v0.0.0
 	github.com/goplus/reflectx v1.8.6
 	github.com/goplus/spx/v4 v4.0.0
+	github.com/joeykchen/ixgo2 v0.0.0-20261219031226-025063e0ca3d
 )
 
 require (
@@ -25,5 +25,3 @@ require (
 )
 
 replace github.com/goplus/spx/v4 => ../../..
-
-replace github.com/goplus/ixgo2 => ../../../../ixgo2

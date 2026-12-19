@@ -7,11 +7,11 @@ import (
 	"io/fs"
 	"sync"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	hostgen "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Program holds reusable script code. Instantiate creates a fresh game.

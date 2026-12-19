@@ -12,9 +12,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func spxRoot() string { return cmp.Or(os.Getenv("SPX_ROOT"), "../../..") }

@@ -1,10 +1,10 @@
 # 在 SPX 中使用 ixgo2
 
-独立仓库 `ixgo2` 提供 XGo 前端和解释器。本包负责 SPX 的类型、事件、协程和资源。桌面与 Web 预览直接读取项目脚本，统一通过 `compiler.Compile` 和 `xgo.Host.Compile` 编译到 ixgo2 通用解释器。
+[ixgo2](https://github.com/joeykchen/ixgo2) 提供 XGo 前端和解释器。本包负责 SPX 的类型、事件、协程和资源。桌面与 Web 预览直接读取项目脚本，统一通过 `compiler.Compile` 和 `xgo.Host.Compile` 编译到 ixgo2 通用解释器。
 
 ## 运行桌面项目
 
-默认从 `../ixgo2` 读取解释器。若两个仓库不在同一父目录下，先执行 `export IXGO2_ROOT=/path/to/ixgo2`。准备 Go 1.26 和[对应版本的 SPX 运行时](../../internal/release/runtime.lock.json)。以下命令均从 SPX 仓库根目录执行，临时设置的 `PATH` 只影响当前命令。
+默认使用 [go.mod](../../go.mod) 锁定的 ixgo2 版本。联调本地解释器时，可执行 `export IXGO2_ROOT=/path/to/ixgo2`。准备 Go 1.26 和[对应版本的 SPX 运行时](../../internal/release/runtime.lock.json)。以下命令均从 SPX 仓库根目录执行，临时设置的 `PATH` 只影响当前命令。
 
 ```sh
 go build -o bin/spx ./cmd/spx

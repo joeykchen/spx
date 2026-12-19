@@ -4,8 +4,8 @@
 package classes
 
 import (
-	"github.com/goplus/ixgo2/xgo/dynamic"
 	framework "github.com/goplus/spx/v4"
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
 // Game holds one project. Hosts may replace Entry, Bind and Lookup before Main.

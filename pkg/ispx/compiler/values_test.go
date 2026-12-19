@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	sc "github.com/goplus/spx/v4/pkg/scratchcompat"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const valueScript = `package main

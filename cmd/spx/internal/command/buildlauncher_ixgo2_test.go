@@ -17,10 +17,11 @@ func TestLauncherLocalInterpreter(t *testing.T) {
 	for _, tc := range []struct {
 		name, env, replace, work, want string
 	}{
-		{name: "sibling", want: "ixgo2"},
+		{name: "pinned version ignores sibling"},
 		{name: "explicit root", env: "other", want: "other"},
 		{name: "project replacement", env: "missing", replace: "other", want: "other"},
-		{name: "relative workspace", work: "replace " + spxModulePath + " => ./spx\n", want: "ixgo2"},
+		{name: "relative workspace", work: "replace " + spxModulePath + " => ./spx\n", env: "other", want: "other"},
+		{name: "SPX workspace module", work: "use ./spx\n", env: "other", want: "other"},
 		{name: "workspace module", work: "use ./other\n", env: "missing", want: "other"},
 		{name: "invalid override", env: "missing"},
 	} {
@@ -42,7 +43,7 @@ func TestLauncherLocalInterpreter(t *testing.T) {
 			}
 			writeCommandTestFile(t, mod, text)
 			writeCommandTestFile(t, filepath.Join(root, "spx", "go.mod"),
-				"module "+spxModulePath+"\ngo 1.26.0\nrequire "+ixgo2ModulePath+" v0.0.0\n")
+				"module "+spxModulePath+"\ngo 1.26.0\nrequire "+ixgo2ModulePath+" v0.1.0\n")
 			const interpreterMod = "module " + ixgo2ModulePath + "\ngo 1.26.0\n"
 			for _, name := range []string{"ixgo2", "other"} {
 				writeCommandTestFile(t, filepath.Join(root, name, "go.mod"), interpreterMod)
@@ -55,6 +56,14 @@ func TestLauncherLocalInterpreter(t *testing.T) {
 				writeCommandTestFile(t, query.goWork, workText)
 			}
 			query.env = launcherGraphEnvironment(os.Environ(), query.goWork)
+			if tc.env == "" {
+				// Inspect the local selection without downloading the pinned fixture.
+				got, err := query.localInterpreter(t.Context(), launcherModuleIdentity{LocalDir: filepath.Join(root, "spx")})
+				if err != nil || got != (launcherInterpreter{}) {
+					t.Fatalf("unexpected local interpreter: %+v, %v", got, err)
+				}
+				return
+			}
 			_, verifier, err := resolveLauncherGraph(t.Context(), query)
 			if tc.want == "" {
 				if err == nil || !strings.Contains(err.Error(), "IXGO2_ROOT") {

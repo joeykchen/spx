@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestPanicLogIgnoresSchedulerControl(t *testing.T) {
