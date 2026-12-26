@@ -66,7 +66,7 @@ var (
 
 // ReadFiles uses the default host's class rules from gox.mod. If an option
 // changes file discovery, use [Open] to apply it before reading the directory.
-func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost.Frontend.ReadFiles(dir) }
+func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost.ReadFiles(dir) }
 
 // Open configures the host before discovering and compiling project files.
 func Open(dir fs.FS, opts ...Option) (*ispx.Program, error) {
@@ -132,16 +132,8 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		return nil, err
 	}
 	files := src.files
-	// Read directories and track edits using the same target and tags as Compile.
-	selection := h.Frontend
-	if src.dir != nil || cache != nil {
-		selection, err = h.FrontendConfig()
-		if err != nil {
-			return nil, err
-		}
-	}
 	if src.dir != nil {
-		files, err = selection.ReadFiles(src.dir)
+		files, err = h.ReadFiles(src.dir)
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +146,7 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		return nil, err
 	}
 	if cache != nil {
-		cache.matches, err = selection.SourceMatcher(files)
+		cache.matches, err = h.SourceMatcher(files)
 		if err != nil {
 			return nil, err
 		}
