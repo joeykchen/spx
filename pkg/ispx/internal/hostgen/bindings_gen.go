@@ -15,7 +15,7 @@ var ixgenArchive string
 
 // NewHost returns the generated bindings and XGo project declarations.
 func NewHost() xgo.Host {
-	return xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main", Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}}, Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
+	h := xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main", Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}}, Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
 		New:       "spx.XgoNew",
 		Lookup:    "spx.XgoLookup",
 		Group:     "spx.XgoGroup",
@@ -31,6 +31,8 @@ func NewHost() xgo.Host {
 			},
 		},
 	})
+	h.Options.ScopedExits = ixgenRuntime.ScopedExits(h.Bindings)
+	return h
 }
 
 // Bindings returns native bindings with their script declarations.
@@ -1172,67 +1174,12 @@ type Widget interface {
 	Xpos() float64
 	Ypos() float64
 }
-`, "runtime_loops.go": `/*
- * Copyright (c) 2021 The XGo Authors (xgo.dev). All rights reserved.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
+`, "runtime_control.go": `package spx
 
-package spx
+import (
+	engine "github.com/goplus/spx/v4/internal/engine"
+)
 
-import "github.com/goplus/spx/v4/internal/engine"
-
-func Forever(call func()) {
-	if call == nil {
-		return
-	}
-	for {
-		call()
-		engine.YieldLoop()
-	}
-}
-
-func Repeat(times int, call func()) {
-	if call == nil {
-		return
-	}
-	for range times {
-		call()
-		engine.YieldLoop()
-	}
-}
-
-// The __xgo_autoclosure_ prefix preserves XGo's command-style condition syntax.
-func RepeatUntil(__xgo_autoclosure_condition func() bool, call func()) {
-	if call == nil || __xgo_autoclosure_condition == nil {
-		return
-	}
-	for !__xgo_autoclosure_condition() {
-		call()
-		engine.YieldLoop()
-	}
-}
-
-func WaitUntil(__xgo_autoclosure_condition func() bool) {
-	if __xgo_autoclosure_condition == nil {
-		return
-	}
-	for !__xgo_autoclosure_condition() {
-		engine.YieldLoop()
-	}
-}
-
-// Warp runs call in warp mode and restores the previous mode afterward.
 func Warp(call func()) {
 	if call == nil {
 		return
@@ -1241,9 +1188,6 @@ func Warp(call func()) {
 	defer SetRunWithoutScreenRefresh(previous)
 	call()
 }
-
-// Procedure runs call at a Scratch custom-procedure boundary.
-// A stop-this-script signal exits the procedure and resumes its caller.
 func Procedure(call func()) {
 	if call == nil {
 		return
@@ -1259,6 +1203,41 @@ func Procedure(call func()) {
 	}()
 	call()
 	returned = true
+}
+func Forever(call func()) {
+	if call == nil {
+		return
+	}
+	for {
+		call()
+		engine.YieldLoop()
+	}
+}
+func Repeat(times int, call func()) {
+	if call == nil {
+		return
+	}
+	for range times {
+		call()
+		engine.YieldLoop()
+	}
+}
+func RepeatUntil(__xgo_autoclosure_condition func() bool, call func()) {
+	if call == nil || __xgo_autoclosure_condition == nil {
+		return
+	}
+	for !__xgo_autoclosure_condition() {
+		call()
+		engine.YieldLoop()
+	}
+}
+func WaitUntil(__xgo_autoclosure_condition func() bool) {
+	if __xgo_autoclosure_condition == nil {
+		return
+	}
+	for !__xgo_autoclosure_condition() {
+		engine.YieldLoop()
+	}
 }
 `, "scene_objects.go": `package spx
 

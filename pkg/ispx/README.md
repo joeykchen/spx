@@ -108,7 +108,7 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 }
 ```
 
-这里的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。开启后，`print`、`println` 和 `fmt.Print` 系列写到实例标准输出，显式替换的格式化函数仍优先。结构化 panic 日志依次使用 `PanicOutput`、`Stderr`、开启上述选项后的 `Stdout` 和 SPX 默认日志。SPX 仍通过 `Program.Getenv` 解析 `os.Getenv`。
+这里的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。开启后，`print`、`println` 和 `fmt.Print` 系列写到实例标准输出，显式替换的格式化函数仍优先。结构化 panic 日志依次使用 `PanicOutput`、`Stderr`、开启上述选项后的 `Stdout` 和 SPX 默认日志。脚本的 `os.Getenv` 由当前副本的 `Program.Getenv` 在执行时解析，未设置时返回空串。显式注册的同名函数优先。`os.LookupEnv` 先查实例私有变量，再查 `InstanceConfig.LookupEnv`。
 
 原生脚本挂起后可在不同线程或锁深度下恢复和取消。请串行操作同一实例，丢弃挂起的调用前执行 `Cancel`。可重入宿主函数可能运行在独立 goroutine 上，涉及引擎线程的操作仍需派发到主线程。
 
@@ -169,7 +169,7 @@ m.setXYpos 10, 20
 m.show
 ```
 
-脚本与原生项目共用[泛型查询入口](../../scene_objects.go)。生成的绑定调用 SPX 的 `GetWidget`，按名称查找原生控件。在同一个脚本实例里，重复查询同一控件返回同一个 `*Monitor`。查找区分大小写，控件缺失或类型不符时沿用 SPX 的错误信息。
+脚本与原生项目共用[泛型查询入口](../../scene_objects.go)。生成器从类声明和泛型签名自动发现 `GetWidget`，按名称查找原生控件。在同一个脚本实例里，重复查询同一控件返回同一个 `*Monitor`。查找区分大小写，控件缺失或类型不符时沿用 SPX 的错误信息。
 
 ## 宿主边界
 
@@ -179,11 +179,11 @@ m.show
 
 [生成的动态类](classes/classes_gen.go) 通过[三个可选接口](../../internal/core/project/dynamic.go) 提供精灵类名与克隆、舞台分组和字段访问。[编译期检查](classes/classes_test.go) 保证生成方法签名与引擎一致。
 
-原生项目和脚本共用 [runtime_loops.go](../../runtime_loops.go) 中的循环、`Procedure` 和 `Warp`。解释器在脚本协程内执行这些源码，等待时调用引擎的 `YieldLoop`。独立回放可以重新绑定这个引擎函数。
+原生项目和脚本共用 [runtime_control.go](../../runtime_control.go) 中的循环、`Procedure` 和 `Warp`。解释器在脚本协程内执行这些源码，等待时调用引擎的 `YieldLoop`。独立回放可以重新绑定这个引擎函数。
 
 CLI 默认使用仓库 `bin` 内的一套宿主。升级后用 `./tools/ixgo2/build.sh` 更新 Web 宿主、配套的 `wasm_exec.js` 和构建标签记录。显式指定 `IXGO2_BUILDER_WASM` 时由调用方保证所选版本与站点匹配。
 
-[源码和字节码宿主](internal/project/project.go) 使用 `ixgo2.DefaultScopedExits` 声明舞台和精灵的退出规则，保证 `Procedure` 捕获 `stop ThisScript` 时的行为一致。
+[生成器](generate.go) 从 `//ixgo:scoped-exit Procedure Stop ThisScript` 生成源码和字节码宿主共用的舞台及精灵退出规则，保证 `Procedure` 捕获 `stop ThisScript` 时的行为一致。
 
 ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用且句柄已挂载，调用点可以直接跳过整个包装函数，省去闭包和异常处理。参数表达式仍按原顺序求值。空接收者、未挂载或类型不符的句柄、调试器及观察相关方法的钩子都会保留原调用。发布时会把规则和源码的摘要写入字节码。加载时还会核对当前宿主的默认绑定和源码指纹。覆写相关绑定、摘要不匹配或旧镜像未保存摘要时，仍执行原调用。回归测试见 [control_flow_test.go](compiler/control_flow_test.go) 和 [Sand 项目测试](compiler/projects_test.go)。
 
@@ -221,8 +221,9 @@ Scratch 兼容层的[背景](../scratchcompat/backdrop.go)、[造型](../scratch
 宿主维护者在 [generate.go](generate.go) 集中管理脚本可见范围。`go generate` 通过 `GOFILE` 告诉生成器从这个文件读取规则。业务 Go 文件无需添加 `//ixgo:*` 注解。目标包、文件、函数或参数改名后需要同步更新。
 
 - `//ixgo:package` 用完整的 Go 导入路径开放 [Scratch 兼容包](../scratchcompat)。
-- `//ixgo:source runtime_loops.go` 让[循环和过程](../../runtime_loops.go)在脚本协程中执行。
-- `//ixgo:source XGot_Game_XGox_GetWidget` 只选取 [scene_objects.go](../../scene_objects.go) 中的泛型查询函数。同文件中的其他函数继续由原生宿主执行。
+- `//ixgo:source` 按函数名选取[循环和过程](../../runtime_control.go)，让它们在脚本协程中执行。
+- `//ixgo:instance os.Getenv` 生成按实例设置的环境查询函数，初始化阶段和运行阶段使用同一个副本。
+- `//ixgo:scoped-exit` 声明过程的停止语义。生成器校验退出码、接收者和恢复函数依赖。
 - `//ixgo:exclude` 让调试、录制和回放控制函数只供宿主调用。
 - `//ixgo:forward` 让[广播](../../game_events.go)和[克隆](../../sprite_clone.go)的回调收到原始脚本对象。
 

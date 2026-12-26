@@ -12,13 +12,12 @@ import (
 
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/memfs"
-	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
-const spxPath = project.SPXPath
+const spxPath = "github.com/goplus/spx/v4"
 
 func mustCompile(t testing.TB, files map[string][]byte, opts ...Option) *ispx.Program {
 	t.Helper()
@@ -288,7 +287,7 @@ func TestProjectExtension(t *testing.T) {
 func TestHostExtensionIsolation(t *testing.T) {
 	host := func(opts ...Option) *xgo.Host {
 		t.Helper()
-		h, err := hostFor(new(ispx.Program), opts...)
+		h, err := hostFor(opts...)
 		if err != nil {
 			t.Fatal(err)
 		}

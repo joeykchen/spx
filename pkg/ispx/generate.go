@@ -6,10 +6,11 @@ package ispx
 //ixgo:package github.com/goplus/spx/v4/pkg/scratchcompat
 
 // The VM runs loop and procedure bodies on the script coroutine.
-//ixgo:source runtime_loops.go
+//ixgo:source Forever Repeat RepeatUntil WaitUntil Warp Procedure
+//ixgo:scoped-exit Procedure Stop ThisScript
 
-// The generic lookup stays beside the native widget functions.
-//ixgo:source XGot_Game_XGox_GetWidget
+// Each game supplies its own environment before initialization.
+//ixgo:instance os.Getenv
 
 // Only the host controls debugging, input recording and replay.
 //ixgo:exclude SetDebug

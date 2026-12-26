@@ -17,10 +17,11 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
-		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("539be47b234599ab86068d432131d9241022c4ac3739c4472732a1bf83eb5736"),
+		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("cabc0979a06fccf644fb0bd11291b65cb24dae31cc32864f1c787b1fb55d5b77"),
 		"github.com/goplus/spx/v4/internal/core/scratch": ixgo2.SourceFingerprint("bfa61d7c30408df3a3f4c822ac272505b91b647449fe3b90841c2f78640f43a0"),
 		"github.com/goplus/spx/v4/pkg/scratchcompat":     ixgo2.SourceFingerprint("8a6cd66153fc69a4b2683bc224936736c883cc1ab5fe153f886e45a53691983c"),
-		"github.com/goplus/spx/v4.XgoScalar":             ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) }),
+		"os.Getenv":                          ixgenInstanceGetenv,
+		"github.com/goplus/spx/v4.XgoScalar": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) }),
 		"github.com/goplus/spx/v4.XgoNew": ixgo2.HostSpec{GoFunc: XgoNew, Invoke: func(f ixgo2.CallFrame) {
 			r0 := XgoNew(ixgo2.HostSlice[string](f, 0)...)
 			f.SetAny(0, r0)
@@ -904,6 +905,13 @@ func ixgenEnum[T ~int](n int, allowed ...T) T {
 	}
 	panic("invalid enum argument")
 }
+
+var ixgenInstanceGetenv = ixgo2.NewInstanceFunc(func(string) string { return *new(string) })
+
+// SetGetenv supplies os.Getenv to one instance.
+func SetGetenv(i *ixgo2.Instance, fn func(string) string) error {
+	return ixgenInstanceGetenv.Set(i, fn)
+}
 func resolveProject(v any) *spx.Game     { return &v.(*classes.Game).Game }
 func resolveWork(v any) *spx.SpriteImpl  { return &v.(*classes.Sprite).SpriteImpl }
 func resolvePeer(v spx.Sprite) any       { return classes.Peer(v) }
@@ -1019,6 +1027,14 @@ func ixgenPack1(ixgenValue spx.Value) any {
 		return ixgenValue
 	}
 	return ixgenPayload
+}
+
+// ScopedExits captures the original bindings before any extension overrides.
+func ScopedExits(b ixgo2.Bindings) []ixgo2.ScopedExit {
+	return ixgo2.DefaultScopedExits(b, []string{"github.com/goplus/spx/v4/internal/engine.IsStopThisScriptError"},
+		ixgo2.ScopedExit{Scope: "github.com/goplus/spx/v4.Procedure", Exit: "github.com/goplus/spx/v4.XgoGameStop", Code: int(spx.ThisScript), Unconditional: true, Valid: func(v any) bool { p, _ := v.(*classes.Game); return p != nil }},
+		ixgo2.ScopedExit{Scope: "github.com/goplus/spx/v4.Procedure", Exit: "github.com/goplus/spx/v4.XgoSpriteImplStop", Code: int(spx.ThisScript), Unconditional: true, Valid: func(v any) bool { p, _ := v.(*classes.Sprite); return p != nil }},
+	)
 }
 
 // XgoNewGameEntry names the constructor to retain in a published program.

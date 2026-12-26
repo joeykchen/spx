@@ -303,7 +303,12 @@ func leave(){ stop ThisScript; result+=100000 }
 				if name == "source" {
 					src := b[spxPath].(ixgo2.SourcePackage)
 					const start = "func Procedure(call func()) {"
-					src["runtime_loops.go"] = strings.Replace(src["runtime_loops.go"], start, start+" RecordCall();", 1)
+					for name, text := range src {
+						if strings.Contains(text, start) {
+							src[name] = strings.Replace(text, start, start+" RecordCall();", 1)
+							break
+						}
+					}
 					b[spxPath+".RecordCall"] = func() { calls++ }
 				} else {
 					const key = spxPath + "/internal/engine.IsStopThisScriptError"
@@ -345,7 +350,7 @@ test()
 // recovering every Stop cannot pass just by producing the same script state.
 func TestProcedureAttachedActors(t *testing.T) {
 	p := new(ispx.Program)
-	h, err := hostFor(p, WithBindings(func(b ixgo2.Bindings) { b["example.org/lib.Notify"] = func() {} }))
+	h, err := hostFor(WithBindings(func(b ixgo2.Bindings) { b["example.org/lib.Notify"] = func() {} }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,9 +366,6 @@ Hero.leave(3)
 Hero.leave(4)
 `),
 		"Hero.spx": []byte(src),
-	}
-	if err := prepare(h, files); err != nil {
-		t.Fatal(err)
 	}
 	if len(h.Options.ScopedExits) != 2 {
 		t.Fatal("adding an unrelated binding disabled procedure exits")

@@ -11,7 +11,6 @@ import (
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	hostgen "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
-	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -72,6 +71,9 @@ func (p *Program) newInstance() (*ixgo2.Instance, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := hostgen.SetGetenv(i, p.LookupEnv); err != nil {
+		return nil, err
+	}
 	report := logRuntimePanic
 	out := cmp.Or(p.PanicOutput, cfg.Stderr)
 	if out == nil && cfg.PrintToStdout {
@@ -98,9 +100,9 @@ func (p *Program) newInstance() (*ixgo2.Instance, error) {
 type Registration = func(ixgo2.Bindings)
 
 // Source-only hosts never need the bytecode binding table.
-var bytecodeHost = sync.OnceValues(func() (ixgo2.Bindings, ixgo2.LoadOptions) {
+var bytecodeHost = sync.OnceValue(func() ixgo2.PublicationHost {
 	b := hostgen.Bindings()
-	return b, ixgo2.LoadOptions{ScopedExits: project.ScopedExits(b)}
+	return ixgo2.PublicationHost{Bindings: b, Options: ixgo2.LoadOptions{ScopedExits: hostgen.ScopedExits(b)}}
 })
 
 // Open checks the release sidecar and assets when present. Older projects
@@ -112,7 +114,7 @@ func Open(dir fs.FS, register ...Registration) (*Program, error) {
 // LoadBytecode links a trusted precompiled project. Registrations
 // add host implementations for imports resolved by the offline compiler.
 func LoadBytecode(image []byte, register ...Registration) (*Program, error) {
-	p, host, err := linkHost(register)
+	host, err := linkHost(register)
 	if err != nil {
 		return nil, err
 	}
@@ -120,21 +122,21 @@ func LoadBytecode(image []byte, register ...Registration) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.Code = code
-	return p, nil
+	return &Program{Code: code}, nil
 }
 
-func linkHost(register []Registration) (*Program, ixgo2.PublicationHost, error) {
-	p := new(Program)
-	defaults, opts := bytecodeHost()
-	bindings := defaults.Clone()
-	bindings["os.Getenv"] = p.LookupEnv
-	for _, add := range register {
-		if err := project.Apply(bindings, add); err != nil {
-			return nil, ixgo2.PublicationHost{}, err
-		}
+func linkHost(register []Registration) (ixgo2.PublicationHost, error) {
+	host := bytecodeHost()
+	if len(register) != 0 {
+		host.Bindings = host.Bindings.Clone()
 	}
-	return p, ixgo2.PublicationHost{Bindings: bindings, Options: opts}, nil
+	for _, add := range register {
+		if add == nil {
+			return ixgo2.PublicationHost{}, errors.New("ispx: nil binding registration")
+		}
+		add(host.Bindings)
+	}
+	return host, nil
 }
 
 // EntryPoints returns the launch functions to retain for this project.

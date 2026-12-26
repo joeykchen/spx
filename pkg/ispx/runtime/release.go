@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	hostgen "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -41,23 +42,26 @@ type ReleaseHost struct {
 	Contracts     func() map[string]string
 }
 
-func (h ReleaseHost) publication(entries []string) (*Program, ixgo2.PublicationHost, error) {
-	p, host, err := linkHost(h.Registrations)
+var bindingContracts = sync.OnceValue(hostgen.BindingContracts)
+
+func (h ReleaseHost) publication(entries []string) (ixgo2.PublicationHost, error) {
+	host, err := linkHost(h.Registrations)
 	if err != nil {
-		return nil, host, err
+		return host, err
 	}
 	host.Target = "js/wasm"
 	host.Entries = entries
-	host.Contracts = hostgen.BindingContracts()
+	host.Contracts = bindingContracts()
 	if h.Contracts != nil {
+		host.Contracts = maps.Clone(host.Contracts)
 		maps.Copy(host.Contracts, h.Contracts())
 	}
-	return p, host, nil
+	return host, nil
 }
 
 // Inspect links the final image once for both publication and optional plan export.
 func (h ReleaseHost) Inspect(data []byte, entries []string) (*ixgo2.Program, ixgo2.Manifest, error) {
-	_, host, err := h.publication(entries)
+	host, err := h.publication(entries)
 	if err != nil {
 		return nil, ixgo2.Manifest{}, err
 	}
@@ -92,14 +96,15 @@ func (h ReleaseHost) load(data, sidecar []byte, dir fs.FS) (*Program, error) {
 			return nil, errors.New("ispx: unexpected release assets")
 		}
 	}
-	p, host, err := h.publication(m.Image.Entries)
+	host, err := h.publication(m.Image.Entries)
 	if err != nil {
 		return nil, err
 	}
-	p.Code, err = host.Load(data, m.Image)
+	code, err := host.Load(data, m.Image)
 	if err != nil {
 		return nil, err
 	}
+	p := &Program{Code: code}
 	entries := p.EntryPoints()
 	slices.Sort(entries)
 	if !slices.Equal(entries, m.Image.Entries) {

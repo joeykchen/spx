@@ -11,8 +11,6 @@ import (
 	"slices"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
-
-	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
@@ -22,7 +20,9 @@ const projectEntry = "main.spx"
 
 // NewHost returns independent bindings and declarations for low-level XGo use.
 // Most callers should use Compile with an optional WithExtension instead.
-func NewHost() xgo.Host { return hostgen.NewHost() }
+func NewHost() xgo.Host {
+	return hostgen.NewHost()
+}
 
 // Option configures a private host before the project is compiled.
 type Option func(*xgo.Host) error
@@ -38,7 +38,11 @@ func (opt Option) apply(h *xgo.Host) error {
 // libraries that also need package declarations and an implicit import.
 func WithBindings(register ispx.Registration) Option {
 	return func(h *xgo.Host) error {
-		return project.Apply(h.Bindings, register)
+		if register == nil {
+			return errors.New("ispx: nil binding registration")
+		}
+		register(h.Bindings)
+		return nil
 	}
 }
 
@@ -73,10 +77,7 @@ func WithCheckedExtension(register Option, alias, pkgPath string) Option {
 	}
 }
 
-var (
-	projectHost    = NewHost()
-	procedureExits = project.ScopedExits(projectHost.Bindings)
-)
+var projectHost = NewHost()
 
 // ReadFiles uses the default host's class rules from gox.mod. If an option
 // changes file discovery, use [Open] to apply it before reading the directory.
@@ -119,15 +120,12 @@ func (c *Compiler) Compile(files map[string][]byte) (*ispx.Program, error) {
 	return projectSource{files: files}.compile(c.opts, c)
 }
 
-func prepare(h *xgo.Host, files map[string][]byte) error {
+func checkEntry(files map[string][]byte) error {
 	_, game := files[projectEntry]
 	_, xgoMain := files["main.xgo"]
 	_, gopMain := files["main.gop"]
 	if !game && !xgoMain && !gopMain {
 		return errors.New("project requires main.spx, main.xgo or main.gop")
-	}
-	if game && h.Options.ScopedExits == nil {
-		h.Options.ScopedExits = slices.Clone(procedureExits)
 	}
 	return nil
 }
@@ -141,8 +139,7 @@ type projectSource struct {
 }
 
 func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program, error) {
-	p := new(ispx.Program)
-	h, err := hostFor(p, opts...)
+	h, err := hostFor(opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -157,13 +154,14 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		m.SourceSHA256 = sourceDigest(files)
 		m.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
 	}
-	if err := prepare(h, files); err != nil {
+	if err := checkEntry(files); err != nil {
 		return nil, err
 	}
-	p.Code, err = h.Compile(files)
+	code, err := h.Compile(files)
 	if err != nil {
 		return nil, err
 	}
+	p := &ispx.Program{Code: code}
 	if cache != nil {
 		cache.matches, err = h.SourceMatcher(files)
 		if err != nil {
@@ -175,15 +173,11 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 }
 
 // Return the same host pointer seen by extensions and their OnSource hooks.
-func hostFor(p *ispx.Program, opts ...Option) (*xgo.Host, error) {
-	h := projectHost
+func hostFor(opts ...Option) (*xgo.Host, error) {
 	if len(opts) == 0 {
-		// Only os.Getenv varies between standard programs.
-		h.Bindings = maps.Clone(h.Bindings)
-	} else {
-		h = h.Clone()
+		return &projectHost, nil
 	}
-	h.Bindings["os.Getenv"] = p.LookupEnv
+	h := projectHost.Clone()
 	for _, opt := range opts {
 		if err := opt.apply(&h); err != nil {
 			return nil, err
