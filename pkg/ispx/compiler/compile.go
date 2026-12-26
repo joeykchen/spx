@@ -25,6 +25,13 @@ func NewHost() xgo.Host { return hostgen.NewHost() }
 // Option configures a private host before the project is compiled.
 type Option func(*xgo.Host) error
 
+func (opt Option) apply(h *xgo.Host) error {
+	if opt == nil {
+		return errors.New("ispx: nil option")
+	}
+	return opt(h)
+}
+
 // WithBindings installs host implementations. Use [WithExtension] for
 // libraries that also need package declarations and an implicit import.
 func WithBindings(register ispx.Registration) Option {
@@ -52,15 +59,12 @@ func WithExtension(register func(*xgo.Host), alias, pkgPath string) Option {
 
 // WithCheckedExtension imports an extension only if its registration succeeds.
 // Use it with ixgo2gen's RegisterChecked to reject duplicate packages and bindings.
-func WithCheckedExtension(register func(*xgo.Host) error, alias, pkgPath string) Option {
+func WithCheckedExtension(register Option, alias, pkgPath string) Option {
 	return func(h *xgo.Host) error {
 		if pkgPath == "" || alias != "" && !token.IsIdentifier(alias) {
 			return errors.New("ispx: expected a package path and an optional import name")
 		}
-		if register == nil {
-			return errors.New("ispx: nil host registration")
-		}
-		if err := register(h); err != nil {
+		if err := register.apply(h); err != nil {
 			return err
 		}
 		return h.Frontend.AddClassImport(projectEntry, alias, pkgPath)
@@ -174,10 +178,7 @@ func hostFor(p *ispx.Program, opts ...Option) (*xgo.Host, error) {
 	}
 	h.Bindings["os.Getenv"] = p.LookupEnv
 	for _, opt := range opts {
-		if opt == nil {
-			return nil, errors.New("ispx: nil option")
-		}
-		if err := opt(&h); err != nil {
+		if err := opt.apply(&h); err != nil {
 			return nil, err
 		}
 	}
