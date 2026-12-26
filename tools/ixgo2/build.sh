@@ -39,7 +39,7 @@ mkdir -p "$out"
 out=$(CDPATH='' cd "$out" && pwd -P)
 # Check every destination before replacing any part of a previous build.
 set -- ispx.wasm wasm_exec.js ispx.wasm.tags
-if [ -n "$project" ]; then set -- program.ixb "$@"; fi
+if [ -n "$project" ]; then set -- program.ixb program.ixb.json "$@"; fi
 for file do
     if [ -e "$out/$file" ] && [ ! -f "$out/$file" ]; then
         echo "Expected a file at $out/$file" >&2
@@ -47,9 +47,10 @@ for file do
     fi
 done
 
+ldflags="-s -w"
 build_wasm() {
     GOOS=js GOARCH=wasm CGO_ENABLED=0 go -C "$module" build -mod=readonly -tags "$tags" \
-        -trimpath -buildvcs=false -ldflags='-s -w' -o "$work/ispx.wasm" "$@"
+        -trimpath -buildvcs=false -ldflags="$ldflags" -o "$work/ispx.wasm" "$@"
 }
 
 publish() {
@@ -57,13 +58,15 @@ publish() {
     # in the framework and its nested host module.
     cd -P "$SPX_ROOT"
     export IXGO2GEN_IMAGE="$work/program.ixb" IXGO2GEN_OVERLAY="$work/overlay.json"
-    go -C "$module" run -mod=readonly ./compiler -o "$IXGO2GEN_IMAGE" "$project"
+    # The offline compiler leaves recursive memoization disabled.
+    tags="$tags,ixgo2_nomemo"
+    digest=$(go -C "$module" run -mod=readonly ./compiler -o "$IXGO2GEN_IMAGE" \
+        -manifest "$IXGO2GEN_IMAGE.json" -runtime-tags "$tags" "$project")
+    ldflags="$ldflags -X github.com/goplus/spx/v4/pkg/ispx/web.releaseSHA256=$digest"
     go generate -run=ixgo2gen ./pkg/ispx
     if [ "$module" = "$SPX_ROOT/cmd/ispx/ai" ]; then
         go -C "$module" generate -run=ixgo2gen ./internal/ispxai
     fi
-    # This project's compiler leaves recursive memoization disabled.
-    tags="$tags,ixgo2_nomemo"
     build_wasm -overlay="$IXGO2GEN_OVERLAY" ./runtime
 }
 

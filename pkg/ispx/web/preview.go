@@ -6,6 +6,7 @@
 package web
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -165,5 +166,32 @@ func (s *session) stopLocked() {
 	if s.runningLocked() {
 		s.requestExit(0)
 		<-s.done
+	}
+}
+
+// Set by the publisher only in a project-specific runtime.
+var releaseSHA256 string
+
+// Published checks a release before running the game. A generic build can
+// still accept the legacy image-only input.
+func Published(host ispx.ReleaseHost) Loader {
+	return func(files map[string][]byte) (*ispx.Program, error) {
+		sidecar, ok := files["program.ixb.json"]
+		if !ok {
+			if releaseSHA256 != "" {
+				return nil, errors.New("ispx: release requires program.ixb.json")
+			}
+			if host.Register != nil {
+				return Bytecode(host.Register)(files)
+			}
+			return Bytecode()(files)
+		}
+		if releaseSHA256 != "" && fmt.Sprintf("%x", sha256.Sum256(sidecar)) != releaseSHA256 {
+			return nil, errors.New("ispx: program.ixb.json does not match this Wasm build")
+		}
+		data := files["program.ixb"]
+		delete(files, "program.ixb")
+		delete(files, "program.ixb.json")
+		return host.Load(data, sidecar)
 	}
 }

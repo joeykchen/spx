@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { createHash, webcrypto } = require('node:crypto')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
@@ -31,6 +32,8 @@ function newRunner() {
     }
     const context = vm.createContext({
         console: { error() {} },
+        TextDecoder,
+        crypto: webcrypto,
         Preloader: class {},
         InternalConfig: class {},
         Features: {},
@@ -61,7 +64,7 @@ function newRunner() {
     const runner = new context.GameRunner()
     runner.engine = new context.Engine()
     runner.engine.rtenv = runtime
-    return { runner, files, writes, deleted, fs, runtime }
+    return { runner, files, writes, deleted, fs, runtime, context }
 }
 
 test('syncs changed files, removes old files, and skips unchanged files and directories', () => {
@@ -176,4 +179,84 @@ test('sends XGo helpers, classes, and project JSON to the compiler without binar
     for (const name of scripts) {
         assert.equal(Buffer.from(runner.nonAssetFiles[name]).toString(), name)
     }
+})
+
+function published(text = 'hero') {
+    const files = { 'assets/hero.png': file(1, text), 'assets/index.json': file(1, '{}') }
+    const assets = {}
+    for (const [name, { content }] of Object.entries(files)) {
+        assets[name] = createHash('sha256').update(new Uint8Array(content)).digest('hex')
+    }
+    files['program.ixb'] = file(1, [0, 255, 42])
+    files['program.ixb.json'] = file(1, JSON.stringify({ assets }))
+    return files
+}
+
+test('rejects invalid published assets before changing the engine or building', async () => {
+    const { runner, context, writes, deleted } = newRunner()
+    const builds = []
+    context.ispx_build = inputs => { builds.push(inputs) }
+    await runner.InitGame(published())
+    const previous = runner.projectFilesMeta
+    writes.length = 0
+    const missing = published()
+    delete missing['assets/hero.png']
+    await assert.rejects(runner.InitGame(missing), /Missing.*hero.png/)
+    await assert.rejects(runner.InitGame({ ...published(), 'assets/hero.png': file(1, 'changed') }), /SHA-256.*hero.png/)
+    await assert.rejects(runner.InitGame({ ...published(), 'assets/extra.json': file(1, '{}') }), /Unexpected.*extra.json/)
+    await assert.rejects(runner.InitGame({ ...published(), '/assets/hero.png': file(1, 'alias') }), /Invalid published path/)
+    await assert.rejects(runner.InitGame({ ...published(), 'program.ixb.json': file(1, '{"assets":[]}') }), /Invalid assets/)
+    assert.equal(runner.projectFilesMeta, previous)
+    assert.deepEqual(writes, [])
+    assert.deepEqual(deleted, [])
+    assert.equal(builds.length, 1)
+    assert.deepEqual(Object.keys(builds[0]).sort(), ['assets/index.json', 'program.ixb', 'program.ixb.json'])
+})
+
+test('refreshes equal timestamps and checks raw bytes before staging worker files', async () => {
+    const { runner, files, writes } = newRunner()
+    runner.workerMode = true
+    await runner.InitGame(published([0, 255, 42]))
+    await runner.InitGame({
+        ...published('fresh'),
+        'assets/folder/': file(1, ''),
+        'assets/.editor/log.json': file(1, '{}'),
+        'assets/sub/.log': file(1, 'private'),
+    })
+    assert.equal(files.get('engine/assets/hero.png'), 'fresh')
+    writes.length = 0
+    await runner.InitGame(published('fresh'))
+    assert.equal(writes.includes('engine/assets/hero.png'), false)
+    assert.deepEqual(Object.keys(runner.nonAssetFiles).sort(), ['assets/index.json', 'program.ixb', 'program.ixb.json'])
+    const staged = runner.nonAssetFiles
+    await assert.rejects(runner.InitGame({ ...published(), 'assets/other.png': file(1, 'extra') }), /Unexpected/)
+    assert.equal(runner.nonAssetFiles, staged)
+})
+
+test('requires Web Crypto only for published assets', async () => {
+    const { runner, files, context } = newRunner()
+    context.crypto = undefined
+    context.ispx_build = () => {}
+    await assert.rejects(runner.InitGame(published()), /Web Crypto/)
+    assert.equal(files.size, 0)
+    await runner.InitGame({ 'program.ixb': file(1, 'empty'), 'program.ixb.json': file(1, '{"assets":{}}') })
+    await runner.InitGame({ 'program.ixb': file(1, 'legacy'), 'assets/old.png': file(1, 'old') })
+    assert.equal(files.get('engine/program.ixb'), 'legacy')
+    await runner.InitGame({ 'main.spx': file(1, 'preview'), 'program.ixb.json': file(1, '{}') })
+    assert.equal(files.get('engine/main.spx'), 'preview')
+})
+
+test('uses the verified bytes even when the caller mutates a view during a digest', async () => {
+    const { runner, context, files } = newRunner()
+    const input = published()
+    const view = Buffer.from('!hero!').subarray(1, 5)
+    input['assets/hero.png'].content = view
+    context.ispx_build = () => {}
+    context.crypto = { subtle: { digest(algorithm, content) {
+        const digest = webcrypto.subtle.digest(algorithm, content)
+        view.fill(0)
+        return digest
+    } } }
+    await runner.InitGame(input)
+    assert.equal(files.get('engine/assets/hero.png'), 'hero')
 })

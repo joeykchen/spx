@@ -2,14 +2,16 @@
 package compiler
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"go/token"
 	"io/fs"
 	"maps"
 	"slices"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
-	hostrt "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
+
 	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -133,8 +135,9 @@ func prepare(h *xgo.Host, files map[string][]byte) error {
 // Host options can add work classes. Use the same configured host for
 // discovery, compilation and the editor's source snapshot.
 type projectSource struct {
-	dir   fs.FS
-	files map[string][]byte
+	dir     fs.FS
+	release *ispx.Release
+	files   map[string][]byte
 }
 
 func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program, error) {
@@ -149,6 +152,10 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		if err != nil {
 			return nil, err
 		}
+	}
+	if m := src.release; m != nil {
+		m.SourceSHA256 = sourceDigest(files)
+		m.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
 	}
 	if err := prepare(h, files); err != nil {
 		return nil, err
@@ -188,8 +195,22 @@ func hostFor(p *ispx.Program, opts ...Option) (*xgo.Host, error) {
 // MarshalBytecode saves a published project. Both games and plain programs
 // retain their launch entry. Games can also be instantiated by the host.
 func MarshalBytecode(p *ispx.Program) ([]byte, error) {
-	if !p.Code.HasFunction(hostrt.XgoNewGameEntry) {
-		return ixgo2.MarshalEntryPoints(p.Code, "main")
+	return ixgo2.MarshalEntryPoints(p.Code, p.EntryPoints()...)
+}
+
+// OpenForRelease fingerprints exactly the source files and API archive used
+// by the configured compiler. It does not reread the project after compilation.
+func OpenForRelease(dir fs.FS, m *ispx.Release, opts ...Option) (*ispx.Program, error) {
+	if dir == nil || m == nil {
+		return nil, fs.ErrInvalid
 	}
-	return ixgo2.MarshalEntryPoints(p.Code, "main", hostrt.XgoNewGameEntry)
+	return projectSource{dir: dir, release: m}.compile(opts, nil)
+}
+
+func sourceDigest(files map[string][]byte) string {
+	h := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(h, "%q %x\n", name, sha256.Sum256(files[name]))
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
 }

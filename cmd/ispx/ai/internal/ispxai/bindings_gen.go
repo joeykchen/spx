@@ -86,3 +86,6 @@ func (p *Player) XgoAttach(v any) {
 `}
 	return b
 }
+
+// BindingContracts returns per-symbol fingerprints of the generated adapters.
+func BindingContracts() map[string]string { return ixgenRuntime.BindingContracts() }

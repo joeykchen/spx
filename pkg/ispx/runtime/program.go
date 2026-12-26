@@ -2,6 +2,7 @@
 package runtime
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"io/fs"
@@ -18,7 +19,11 @@ import (
 type Program struct {
 	// Code is the linked program. Treat it as read-only after publication.
 	Code *ixgo2.Program
-	// PanicOutput optionally redirects structured script panic logs.
+	// InstanceConfig supplies streams and limits before each game or script initializes.
+	// Set PrintToStdout to capture print, println and fmt.Print calls in Stdout.
+	InstanceConfig ixgo2.InstanceConfig
+	// PanicOutput overrides Stderr for structured panic logs. Without either,
+	// PrintToStdout selects Stdout when available. Otherwise SPX uses its default logger.
 	PanicOutput io.Writer
 	// OnInstance runs after the default hooks are installed and before
 	// package initialization. It can replace any of these hooks.
@@ -62,13 +67,18 @@ func (p *Program) Instantiate() (*classes.Game, error) {
 }
 
 func (p *Program) newInstance() (*ixgo2.Instance, error) {
-	i, err := p.Code.Instantiate(ixgo2.InstanceConfig{})
+	cfg := p.InstanceConfig
+	i, err := p.Code.Instantiate(cfg)
 	if err != nil {
 		return nil, err
 	}
 	report := logRuntimePanic
-	if p.PanicOutput != nil {
-		report = newPanicHandler(p.PanicOutput)
+	out := cmp.Or(p.PanicOutput, cfg.Stderr)
+	if out == nil && cfg.PrintToStdout {
+		out = cfg.Stdout
+	}
+	if out != nil {
+		report = newPanicHandler(out)
 	}
 	i.SetUnhandledPanic(report)
 	i.SetCallbackYield(4096, engine.CheckScriptBudget)
@@ -108,19 +118,35 @@ func Open(dir fs.FS, register ...Registration) (*Program, error) {
 // LoadBytecode links a trusted precompiled project. Registrations
 // add host implementations for imports resolved by the offline compiler.
 func LoadBytecode(image []byte, register ...Registration) (*Program, error) {
+	p, host, err := linkHost(register)
+	if err != nil {
+		return nil, err
+	}
+	code, err := host.Options.LoadBytecode(image, host.Bindings)
+	if err != nil {
+		return nil, err
+	}
+	p.Code = code
+	return p, nil
+}
+
+func linkHost(register []Registration) (*Program, ixgo2.PublicationHost, error) {
 	p := new(Program)
 	defaults, opts := bytecodeHost()
 	bindings := defaults.Clone()
 	bindings["os.Getenv"] = p.LookupEnv
 	for _, add := range register {
 		if err := project.Apply(bindings, add); err != nil {
-			return nil, err
+			return nil, ixgo2.PublicationHost{}, err
 		}
 	}
-	code, err := opts.LoadBytecode(image, bindings)
-	if err != nil {
-		return nil, err
+	return p, ixgo2.PublicationHost{Bindings: bindings, Options: opts}, nil
+}
+
+// EntryPoints returns the launch functions to retain for this project.
+func (p *Program) EntryPoints() []string {
+	if p.Code.HasFunction(hostgen.XgoNewGameEntry) {
+		return []string{"main", hostgen.XgoNewGameEntry}
 	}
-	p.Code = code
-	return p, nil
+	return []string{"main"}
 }

@@ -1,0 +1,165 @@
+package runtime
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+
+	hostgen "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+
+// Release is the program.ixb.json sidecar. Tool and archive versions provide
+// provenance. The linker checks the actual dependencies of the published code.
+type Release struct {
+	Image        ixgo2.Manifest    `json:"image"`
+	Host         string            `json:"host"`
+	Tools        map[string]string `json:"tools"`
+	Tags         []string          `json:"buildTags"`
+	Extensions   map[string]string `json:"extensions"`
+	SourceSHA256 string            `json:"sourceSHA256"`
+	APISHA256    string            `json:"apiSHA256"`
+	Assets       map[string]string `json:"assets"`
+}
+
+// ReleaseHost pairs runtime bindings and generated adapter revisions.
+// The zero value selects the base SPX host.
+type ReleaseHost struct {
+	Name      string
+	Extension string
+	Register  Registration
+	Contracts func() map[string]string
+}
+
+func (h ReleaseHost) publication(entries []string) (*Program, ixgo2.PublicationHost, error) {
+	var regs []Registration
+	if h.Register != nil {
+		regs = append(regs, h.Register)
+	}
+	p, host, err := linkHost(regs)
+	if err != nil {
+		return nil, host, err
+	}
+	host.Target = "js/wasm"
+	host.Entries = entries
+	host.Contracts = hostgen.BindingContracts()
+	if h.Contracts != nil {
+		maps.Copy(host.Contracts, h.Contracts())
+	}
+	return p, host, nil
+}
+
+// Inspect links the final image once for both publication and optional plan export.
+func (h ReleaseHost) Inspect(data []byte, entries []string) (*ixgo2.Program, ixgo2.Manifest, error) {
+	_, host, err := h.publication(entries)
+	if err != nil {
+		return nil, ixgo2.Manifest{}, err
+	}
+	return host.Inspect(data)
+}
+
+// Load checks the sidecar and links without executing init. The Web runner
+// verifies assets in JavaScript before handing the image to Wasm.
+func (h ReleaseHost) Load(data, sidecar []byte) (*Program, error) {
+	var m Release
+	if err := json.Unmarshal(sidecar, &m); err != nil {
+		return nil, fmt.Errorf("program.ixb.json: %w", err)
+	}
+	if h.Name == "" {
+		h.Name = "spx"
+	}
+	if m.Host != h.Name {
+		return nil, fmt.Errorf("ispx: release requires host %q, got %q", m.Host, h.Name)
+	}
+	if h.Extension != "" && m.Extensions[h.Extension] == "" || h.Extension == "" && len(m.Extensions) > 0 {
+		return nil, errors.New("ispx: incompatible release extensions")
+	}
+	if len(m.SourceSHA256) != 64 || len(m.APISHA256) != 64 || m.Assets == nil || m.Tools["ixgo2"] == "" || m.Tools["ixgo2gen"] == "" {
+		return nil, errors.New("ispx: incomplete release metadata")
+	}
+	p, host, err := h.publication(m.Image.Entries)
+	if err != nil {
+		return nil, err
+	}
+	p.Code, err = host.Load(data, m.Image)
+	if err != nil {
+		return nil, err
+	}
+	entries := p.EntryPoints()
+	slices.Sort(entries)
+	if !slices.Equal(entries, m.Image.Entries) {
+		return nil, errors.New("ispx: incomplete launch entry set")
+	}
+	return p, nil
+}
+
+// Open verifies both the program and its resource set before returning a program.
+func (h ReleaseHost) Open(dir fs.FS) (*Program, error) {
+	if dir == nil {
+		return nil, fs.ErrInvalid
+	}
+	data, err := fs.ReadFile(dir, "program.ixb")
+	if err != nil {
+		return nil, err
+	}
+	sidecar, err := fs.ReadFile(dir, "program.ixb.json")
+	if err != nil {
+		return nil, err
+	}
+	p, err := h.Load(data, sidecar)
+	if err != nil {
+		return nil, err
+	}
+	var m Release
+	if err := json.Unmarshal(sidecar, &m); err != nil {
+		return nil, err
+	}
+	assets, err := AssetDigests(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !maps.Equal(m.Assets, assets) {
+		return nil, errors.New("ispx: release assets changed")
+	}
+	return p, nil
+}
+
+// AssetDigests inventories the visible regular files staged by the Web runner.
+func AssetDigests(dir fs.FS) (map[string]string, error) {
+	result := map[string]string{}
+	err := fs.WalkDir(dir, "assets", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if name == "assets" && d == nil && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		f, err := dir.Open(name)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return err
+		}
+		result[name] = fmt.Sprintf("%x", h.Sum(nil))
+		return nil
+	})
+	return result, err
+}

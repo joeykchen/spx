@@ -100,3 +100,19 @@ const PackagePath = "github.com/goplus/builder/tools/ai"
 func RegisterBindings(dst ixgo2.Bindings) {
 	maps.Copy(dst, Bindings())
 }
+
+// BindingContracts returns per-symbol fingerprints of the generated adapters.
+func BindingContracts() map[string]string {
+	return map[string]string{
+		"github.com/goplus/builder/tools/ai.XgoGetBreak":              "v1:adapter:cd0e6440d7d8b398fdc485e631c58943d0c39581b759f243159c94c19ce5940f",
+		"github.com/goplus/builder/tools/ai.XgoGetErrTransportNotSet": "v1:adapter:93b69e5f2cbd3b297efe469cb6b3a07f820943880f4fb3cf247e0f197233ed86",
+		"github.com/goplus/builder/tools/ai.XgoNewPlayer":             "v1:adapter:be75c9188e86f86a97c599f076922dbb2f1ae053ed64fbe7811cb6f576821922",
+		"github.com/goplus/builder/tools/ai.XgoPlayerOnErr__0":        "v1:adapter:d4bc2d1f245a9717b4e8d2ad75cbe2ba7edbb23631b502c0a22d4d3b976f16a1",
+		"github.com/goplus/builder/tools/ai.XgoPlayerOnErr__1":        "v1:adapter:28641e773f0c61772c894d29fe091f7e51c5b8b6128a8262c2cab51cb236d136",
+		"github.com/goplus/builder/tools/ai.XgoPlayerSetRole__0":      "v1:adapter:f64dfffc1b775ef693acf8f68188bbbd1348d8954232acb484d79f45dcf37f04",
+		"github.com/goplus/builder/tools/ai.XgoPlayerSetRole__1":      "v1:adapter:eb639b7d8619010b5b7115be3f8ab0e7fd121664539f19dadec133d8f14e4381",
+		"github.com/goplus/builder/tools/ai.XgoPlayerThink__0":        "v1:adapter:d69b881b78c6ffd8863b8ee5f63b5f8c25e530b3a0970012ee28fe1940eb81d1",
+		"github.com/goplus/builder/tools/ai.XgoPlayerThink__1":        "v1:adapter:16e956d0a56df5f5d92c898790c7de0140d8a67c69fd407947292006c6d48e52",
+		"github.com/goplus/builder/tools/ai.XgoPlayer_XGox_OnCmd":     "v1:adapter:61afed771326b9bb34e799b5dff2b9858d4687e4479a6c5cf3a32c623510d1c8",
+	}
+}

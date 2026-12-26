@@ -29,7 +29,7 @@ func TestBuildPlan(t *testing.T) {
 		bind(b)
 	}
 	for i, path := range []string{"", plan} {
-		if err := build(dir, out, path, "test", register, compiler.WithBindings(bind)); err != nil {
+		if err := (outputs{image: out, plan: path}).build(dir, ispx.ReleaseHost{Name: "test", Register: register}, compiler.WithBindings(bind)); err != nil {
 			t.Fatal(err)
 		}
 		if links != i {
@@ -63,7 +63,7 @@ func TestOutputConflicts(t *testing.T) {
 	}
 	out := filepath.Join(dir, "program.ixb")
 	for _, paths := range [][2]string{{out, out}, {out, src}, {src, ""}} {
-		if err := build(dir, paths[0], paths[1], "spx", nil); err == nil {
+		if err := (outputs{image: paths[0], plan: paths[1]}).build(dir, ispx.ReleaseHost{}); err == nil {
 			t.Fatalf("allowed conflicting outputs %q", paths)
 		}
 	}
