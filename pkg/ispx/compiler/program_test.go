@@ -270,11 +270,12 @@ func TestProjectExtension(t *testing.T) {
 		t.Fatal("extension leaked into a default compilation")
 	}
 	for name, opt := range map[string]Option{
-		"nil option":       nil,
-		"nil bindings":     WithBindings(nil),
-		"nil registration": WithExtension(nil, "tools", path),
-		"invalid alias":    WithExtension(register, "bad-name", path),
-		"empty path":       WithExtension(register, "tools", ""),
+		"nil option":               nil,
+		"nil bindings":             WithBindings(nil),
+		"nil registration":         WithExtension(nil, "tools", path),
+		"nil checked registration": WithCheckedExtension(nil, "tools", path),
+		"invalid alias":            WithExtension(register, "bad-name", path),
+		"empty path":               WithExtension(register, "tools", ""),
 	} {
 		if _, err := Compile(map[string][]byte{projectEntry: []byte("println 1")}, opt); err == nil {
 			t.Errorf("accepted %s", name)

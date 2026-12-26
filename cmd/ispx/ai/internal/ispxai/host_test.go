@@ -27,6 +27,16 @@ func mockTransport(t *testing.T, args map[string]any) *testTransport {
 	return transport
 }
 
+func TestDuplicateExtension(t *testing.T) {
+	h := compiler.NewHost()
+	if err := Extension()(&h); err != nil {
+		t.Fatal(err)
+	}
+	if err := Extension()(&h); err == nil || !strings.Contains(err.Error(), PackagePath) {
+		t.Fatalf("duplicate AI registration: %v", err)
+	}
+}
+
 func TestPlayerDispatchesScriptCommands(t *testing.T) {
 	for _, function := range []string{"XGot_Player_XGox_OnCmd", "XGot_Player_XGox_OnCmd__0"} {
 		t.Run(function, func(t *testing.T) {
@@ -237,7 +247,9 @@ func (*testTransport) Archive(context.Context, []ai.Turn, string) (ai.ArchivedHi
 func compileScript(t *testing.T, src string) *ixgo2.Func {
 	t.Helper()
 	h := compiler.NewHost()
-	Register(&h)
+	if err := RegisterChecked(&h); err != nil {
+		t.Fatal(err)
+	}
 	p, err := h.Compile(map[string][]byte{"commands.xgo": []byte(src)})
 	if err != nil {
 		t.Fatal(err)

@@ -9,5 +9,5 @@ import "github.com/goplus/spx/v4/pkg/ispx/compiler"
 
 // Extension gives the Web preview and offline compiler the same implicit AI import.
 func Extension() compiler.Option {
-	return compiler.WithExtension(Register, "ai", PackagePath)
+	return compiler.WithCheckedExtension(RegisterChecked, "ai", PackagePath)
 }

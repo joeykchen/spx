@@ -47,12 +47,20 @@ func WithHost(register func(*xgo.Host)) Option {
 // WithExtension registers a library and imports it in the game and its sprites.
 // Plain XGo files can import the library explicitly.
 func WithExtension(register func(*xgo.Host), alias, pkgPath string) Option {
-	bind := WithHost(register)
+	return WithCheckedExtension(WithHost(register), alias, pkgPath)
+}
+
+// WithCheckedExtension imports an extension only if its registration succeeds.
+// Use it with ixgo2gen's RegisterChecked to reject duplicate packages and bindings.
+func WithCheckedExtension(register func(*xgo.Host) error, alias, pkgPath string) Option {
 	return func(h *xgo.Host) error {
 		if pkgPath == "" || alias != "" && !token.IsIdentifier(alias) {
 			return errors.New("ispx: expected a package path and an optional import name")
 		}
-		if err := bind(h); err != nil {
+		if register == nil {
+			return errors.New("ispx: nil host registration")
+		}
+		if err := register(h); err != nil {
 			return err
 		}
 		return h.Frontend.AddClassImport(projectEntry, alias, pkgPath)

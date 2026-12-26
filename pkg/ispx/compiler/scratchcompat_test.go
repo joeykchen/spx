@@ -88,6 +88,9 @@ func main() {
 	if compat.ResolveCostumeIndex(resolver, &pointer) != -1 {
 		panic("costume selector unwrapped a pointer")
 	}
+	if !spx.Equal(pointer, -1) || spx.Equal(&pointer, -1) {
+		panic("comparison lost the distinction between a value and its pointer")
+	}
 	defer spx.ResetRandomSeed()
 	spx.SetRandomSeed(17)
 	want := spx.Rand__1(1, 2)
