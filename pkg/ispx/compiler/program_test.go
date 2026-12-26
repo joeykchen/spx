@@ -217,14 +217,13 @@ func main() { state++; report(state) }
 // the host to configure must leave that launcher untouched.
 func TestGameEntryIsolation(t *testing.T) {
 	var starts []int
-	var launched *classes.Game
+	var g *classes.Game
 	p := mustCompile(t, map[string][]byte{
 		"main.spx": []byte("var total int\ntotal += 2\n"),
 		"Part.spx": []byte("total++\n"),
 	}, WithBindings(func(b ixgo2.Bindings) {
 		b[spxPath+".XgoLaunch"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
-			g := f.Any(0).(*classes.Game)
-			launched = g
+			g = f.Any(0).(*classes.Game)
 			g.MainEntry()
 			g.Sprites["Part"].Main()
 			starts = append(starts, *g.SPXFieldPtr("total").(*int))
@@ -239,8 +238,8 @@ func TestGameEntryIsolation(t *testing.T) {
 		t.Fatal(starts)
 	}
 	// Native main returns before the engine delivers its events.
-	launched.Sprites["Part"].Main()
-	if total := *launched.SPXFieldPtr("total").(*int); total != 4 {
+	g.Sprites["Part"].Main()
+	if total := *g.SPXFieldPtr("total").(*int); total != 4 {
 		t.Fatalf("sprite after RunMain: total = %d", total)
 	}
 }

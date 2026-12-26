@@ -118,16 +118,9 @@ func (s *session) run() (int, error) {
 	}
 	done := make(chan struct{})
 	s.done = done
-	p := *s.program
+	p := *s.program // Keep the hook below off the loader's cached Program.
 	s.mu.Unlock()
 
-	// Build and Shutdown can wait under the lock. Completion must therefore
-	// signal without reacquiring it, including on a panic.
-	defer close(done)
-
-	// A Web run ends with engine teardown. Invalidate retained script
-	// callbacks before a waiting Build or Shutdown observes completion.
-	// Keep the wrapper local to this run. A loader can reuse its Program.
 	var instance *ixgo2.Instance
 	setup := p.OnInstance
 	p.OnInstance = func(i *ixgo2.Instance) {
@@ -136,10 +129,13 @@ func (s *session) run() (int, error) {
 			setup(i)
 		}
 	}
+	// Web main returns at teardown. Stop retained callbacks before waking
+	// Build or Shutdown, which may be waiting with the lock held.
 	defer func() {
 		if instance != nil {
 			instance.Abort()
 		}
+		close(done)
 	}()
 	return p.RunMain()
 }
