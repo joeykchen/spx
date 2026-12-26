@@ -617,18 +617,25 @@ func TestAllocSpriteFieldsUsesGeneratedStorage(t *testing.T) {
 		iface   Sprite
 		value   projectTestSprite
 	}{pointer: original, iface: original, value: projectTestSprite{marker: "value"}}
-	game := Game{spriteTypes: map[string]reflect.Type{
+	var game Game
+	game.objects.Types = map[string]reflect.Type{
 		"pointer": reflect.TypeFor[projectTestSprite](),
 		"iface":   reflect.TypeFor[projectTestSprite](),
 		"value":   reflect.TypeFor[projectTestSprite](),
-	}}
+	}
 	fields := reflect.ValueOf(&holder).Elem()
-	for i, wantName := range []string{"pointer", "iface", "value"} {
-		name, sprite := game.allocSpriteField(fields, i)
+	names := []string{"pointer", "iface", "value"}
+	i := 0
+	for name, sprite := range coreproject.Fields(game.objects, fields) {
+		wantName := names[i]
 		want := []Sprite{holder.pointer, holder.iface, &holder.value}[i]
 		if name != wantName || sprite == nil || sprite != want {
 			t.Fatalf("field %q = %v, want %q bound to its live field", name, sprite, wantName)
 		}
+		i++
+	}
+	if i != len(names) {
+		t.Fatalf("allocated %d of %d fields", i, len(names))
 	}
 	if holder.pointer == original || holder.iface == original || holder.pointer == holder.iface {
 		t.Fatal("pointer and interface fields did not receive separate fresh sprites")
@@ -646,7 +653,7 @@ func TestPrepareSpriteFieldsReturnsFirstError(t *testing.T) {
 		First   *spriteLoadTestSprite
 		Later   *spriteLoadTestSprite
 	}{}
-	game.spriteTypes = map[string]reflect.Type{
+	game.objects.Types = map[string]reflect.Type{
 		"Data":  reflect.TypeFor[int](),
 		"First": reflect.TypeFor[spriteLoadTestSprite](),
 		"Later": reflect.TypeFor[spriteLoadTestSprite](),
@@ -667,7 +674,7 @@ func TestPrepareSpriteFieldsReturnsFirstError(t *testing.T) {
 
 func TestPrepareProjectReusesSpriteConfigurationAcrossStageEntries(t *testing.T) {
 	game := &projectTestGame{}
-	game.spriteTypes = map[string]reflect.Type{"projectTestSprite": reflect.TypeFor[projectTestSprite]()}
+	game.objects.Types = map[string]reflect.Type{"projectTestSprite": reflect.TypeFor[projectTestSprite]()}
 	fs := &recordingProjectFS{files: map[string]string{
 		"sprites/projectTestSprite/index.json": testSpriteConfig,
 	}}
@@ -745,12 +752,15 @@ func TestPrepareProjectEmptyGroupDoesNotReadPrototype(t *testing.T) {
 		t.Fatalf("prepared %d stage entries, want 1", len(plan.stage))
 	}
 	entry := plan.stage[0].sprite
-	field := reflect.TypeFor[projectTestGame]().Field(entry.field)
-	if field.Name != "Items" || entry.properties == nil || len(entry.properties) != 0 {
+	if entry.Class != "projectTestSprite" || entry.properties == nil || len(entry.properties) != 0 {
 		t.Fatal("preparation lost the empty group's target or empty items")
 	}
 	if len(game.Items) != 1 || game.Items[0] != original {
 		t.Fatal("preparation replaced the live group")
+	}
+	coreproject.AppendGroup[Sprite](entry.ObjectTarget, reflect.ValueOf(game).Elem(), nil, 0, nil)
+	if game.Items == nil || len(game.Items) != 0 {
+		t.Fatal("applying the empty group did not replace Items")
 	}
 }
 
@@ -775,7 +785,7 @@ func TestPrepareProjectRejectsPrototypeTypeCollision(t *testing.T) {
 			if cached {
 				game.spritePrototypes = map[string]Sprite{"projectTestSprite": &conflictingSprite{}}
 			} else {
-				game.spriteTypes = map[string]reflect.Type{"projectTestSprite": reflect.TypeFor[conflictingSprite]()}
+				game.objects.Types = map[string]reflect.Type{"projectTestSprite": reflect.TypeFor[conflictingSprite]()}
 			}
 			fs := &recordingProjectFS{files: map[string]string{
 				"sprites/projectTestSprite/index.json": testSpriteConfig,
@@ -827,9 +837,9 @@ func TestPrepareProjectFailurePreservesLiveGame(t *testing.T) {
 				Last:              last,
 				Items:             []*projectTestSprite{original},
 			}
-			game.spriteTypes = make(map[string]reflect.Type)
+			game.objects.Types = make(map[string]reflect.Type)
 			for _, name := range []string{"projectTestSprite", "Dynamic", "Value", "Last", "Missing"} {
-				game.spriteTypes[name] = reflect.TypeFor[projectTestSprite]()
+				game.objects.Types[name] = reflect.TypeFor[projectTestSprite]()
 			}
 			game.spritePrototypes = map[string]Sprite{"Existing": original}
 			game.scene.items = []Shape{&original.SpriteImpl}
@@ -886,7 +896,7 @@ func TestPrepareProjectPreservesStageFailureOrder(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			game := &projectTestGame{}
-			game.spriteTypes = map[string]reflect.Type{"Missing": reflect.TypeFor[projectTestSprite]()}
+			game.objects.Types = map[string]reflect.Type{"Missing": reflect.TypeFor[projectTestSprite]()}
 			fs := &recordingProjectFS{}
 			_, err := game.prepareProject(fs, &coreproject.ProjectConfig{Zorder: test.entries}, reflect.ValueOf(game).Elem())
 			if err == nil || !strings.Contains(err.Error(), test.want) {

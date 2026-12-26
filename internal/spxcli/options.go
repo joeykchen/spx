@@ -20,6 +20,8 @@ package spxcli
 import (
 	"flag"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/goplus/spx/v4/internal/webserver"
@@ -29,6 +31,8 @@ import (
 // value represents empty options for direct command callers.
 type Options struct {
 	CmdName         string
+	SPXRoot         string
+	QuitAfter       int
 	Path            string
 	ServerAddr      string
 	Port            int
@@ -77,6 +81,9 @@ func (o *Options) RuntimeArgs() []string {
 		args = append(args, "-controller", o.ControllerName)
 	}
 	addFlag("--headless", o.HeadlessMode)
+	if o.QuitAfter > 0 {
+		args = append(args, "--quit-after", fmt.Sprint(o.QuitAfter))
+	}
 	addFlag("--nomap", o.NoMap)
 	addFlag("--debugweb", o.DebugWebService)
 	addFlag("--fullscreen", o.FullScreen)
@@ -122,29 +129,57 @@ func (o *Options) Bind(f *flag.FlagSet) *bool {
 	f.BoolVar(&o.DebugWebService, "debugweb", false, "open debug web service")
 	f.BoolVar(&o.FullScreen, "fullscreen", false, "full screen")
 	f.StringVar(&o.Build, "build", "normal", "build mode: normal or fast")
-	f.StringVar(&o.Mode, "mode", "none", "Web template mode: normal, minigame, or miniprogram")
+	f.StringVar(&o.Mode, "mode", "none", "run: web to preview or export, builder to stage prebuilt files. Web template: normal, minigame or miniprogram")
 	f.BoolVar(&o.Movie, "movie", false, "record movie mode")
 	f.BoolVar(&o.Verbose, "v", false, "print verbose information")
-	f.StringVar(&o.Output, "o", "", "launcher output path (buildlauncher)")
+	f.StringVar(&o.Output, "o", "", "output path (buildlauncher or run --mode web/builder)")
 	return help
 }
 
-// Parse accepts a leading project argument for Web preview commands.
+// Parse resolves the project for the global CLI without forwarding engine arguments.
 func (o *Options) Parse(flags *flag.FlagSet, name string, args []string) error {
+	_, err := o.ParseCommand(flags, name, args)
+	return err
+}
+
+// ParseCommand selects the same project as Parse and returns arguments
+// after the run command's -- separator for the desktop engine.
+func (o *Options) ParseCommand(flags *flag.FlagSet, name string, args []string) ([]string, error) {
 	o.CmdName = name
-	if (name == "runweb" || name == "stopweb") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	var engine []string
+	switch name {
+	case "run":
+		if i := slices.Index(args, "--"); i >= 0 {
+			args, engine = args[:i], args[i+1:]
+		}
+		flags.IntVar(&o.QuitAfter, "quit-after", 0, "exit Godot after this many frames")
+		fallthrough
+	case "runweb", "exportweb", "exportminigame", "exportminiprogram":
+		flags.StringVar(&o.SPXRoot, "spx", os.Getenv("SPX_ROOT"), "SPX source checkout for the ixgo2 host")
+	}
+	if (name == "run" || name == "runweb" || name == "stopweb") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		args = append([]string{"--path"}, args...)
 	}
-	return flags.Parse(args)
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	if name == "run" && !o.Movie && flags.NArg() > 0 {
+		// A trailing project must select its worktree before the global CLI
+		// delegates to the installed executable.
+		if err := o.ValidateProjectPath(flags); err != nil {
+			return nil, err
+		}
+	}
+	return engine, nil
 }
 
 func (o *Options) ValidateProjectPath(flags *flag.FlagSet) error {
 	if n := flags.NArg(); n > 0 {
-		if o.CmdName != "init" {
+		if o.CmdName != "init" && (o.CmdName != "run" || o.Movie) {
 			return fmt.Errorf("%s: unexpected arguments %q (use --path to select a project)", o.CmdName, flags.Args())
 		}
 		if n > 1 {
-			return fmt.Errorf("init: expected at most one project path, got %d arguments", n)
+			return fmt.Errorf("%s: expected at most one project path, got %d arguments", o.CmdName, n)
 		}
 		var pathFlag bool
 		flags.Visit(func(f *flag.Flag) {
@@ -153,7 +188,7 @@ func (o *Options) ValidateProjectPath(flags *flag.FlagSet) error {
 			}
 		})
 		if pathFlag {
-			return fmt.Errorf("init: specify a project path either as an argument or with --path")
+			return fmt.Errorf("%s: specify a project path either as an argument or with --path", o.CmdName)
 		}
 		o.Path = flags.Arg(0)
 	}

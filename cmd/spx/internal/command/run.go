@@ -97,7 +97,12 @@ func (cmd *CmdTool) StopWeb() error {
 }
 
 func (cmd *CmdTool) runInterpretedEngine(runtimePath, bridgePath, engineKind string, pargs ...string) error {
+	return cmd.runEngineSession(cmd.runtimeTempDir(), runtimePath, bridgePath, engineKind, pargs...)
+}
+
+func (cmd *CmdTool) runEngineSession(session, runtimePath, bridgePath, engineKind string, pargs ...string) error {
 	roots := cmd.interpretedRoots()
+	roots.SessionDir = session
 	if err := interpsession.PrepareSession(interpsession.SessionConfig{
 		Roots: roots, BridgePath: bridgePath,
 	}); err != nil {
@@ -126,6 +131,9 @@ func (cmd *CmdTool) resolveInterpretedRuntimeAssets() (launchpack.Assets, error)
 	if err != nil {
 		return launchpack.Assets{}, err
 	}
+	if cmd.Args.SPXRoot != "" {
+		return cmd.sourceRuntime(names)
+	}
 	dir, embedded, err := runtimeasset.Prepare(cmd.Version, names.Engine, names.Pack, names.Bridge)
 	if err != nil {
 		return launchpack.Assets{}, fmt.Errorf("prepare embedded runtime assets: %w", err)
@@ -153,7 +161,12 @@ func (cmd *CmdTool) interpretedRoots() interpsession.Roots {
 }
 
 func (cmd *CmdTool) ensureWebRuntime() error {
-	missing := cmd.webRuntime(webmode.Normal).validate()
+	assets := cmd.webRuntime(webmode.Normal)
+	check := assets.validate
+	if cmd.Args.SPXRoot != "" {
+		check = assets.checkEngine
+	}
+	missing := check()
 	if missing == nil {
 		return nil
 	}
@@ -220,7 +233,7 @@ func (cmd *CmdTool) ensureWebServer(watchSince int64) (int, error) {
 	}
 	watch := watchSince != 0
 	sameExplicitPort := cmd.ServerPort != 0 && cmd.ServerPort == prev.port
-	if (cmd.ServerPort == 0 || sameExplicitPort) && prev.watch == watch && prev.belongsTo(project, cmd.BinDir) {
+	if (cmd.ServerPort == 0 || sameExplicitPort) && prev.watch == watch && prev.belongsTo(project, cmd.previewOwner()) {
 		return prev.port, nil
 	}
 	server, err := cmd.previewCommand(project, watchSince)
@@ -255,6 +268,14 @@ func (cmd *CmdTool) ensureWebServer(watchSince int64) (int, error) {
 	return port, nil
 }
 
+// Watchers re-export through the same installation and source host.
+func (cmd *CmdTool) previewOwner() string {
+	if cmd.Args.SPXRoot != "" {
+		return filepath.Join(cmd.BinDir, webserver.Worktree(cmd.Args.SPXRoot))
+	}
+	return cmd.BinDir
+}
+
 func (cmd *CmdTool) previewCommand(project string, watchSince int64) (*exec.Cmd, error) {
 	script := filepath.Join(cmd.ProjectDir, ".godot", "gdspx_web_server.py")
 	args := []string{script, "-r", cmd.WebDir, "-p", strconv.Itoa(cmd.ServerPort)}
@@ -271,10 +292,10 @@ func (cmd *CmdTool) previewCommand(project string, watchSince int64) (*exec.Cmd,
 			return nil, err
 		}
 		server.Dir = cmd.TargetDir
-		server.Env = append(server.Environ(), "SPX_BIN="+cmd.BinDir)
+		server.Env = append(server.Environ(), "SPX_BIN="+cmd.BinDir, "SPX_ROOT="+cmd.Args.SPXRoot)
 		server.Args = append(server.Args, "--watch", cli, strconv.FormatInt(watchSince, 10))
 	}
-	server.Args = append(server.Args, project, webserver.Worktree(cmd.BinDir))
+	server.Args = append(server.Args, project, webserver.Worktree(cmd.previewOwner()))
 	return server, nil
 }
 

@@ -17,7 +17,6 @@
 package spx
 
 import (
-	"reflect"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -42,10 +41,7 @@ const (
 	Gop_sched = "Sched,SchedNow"
 )
 
-var (
-	scheduler           *coroutine.Scheduler
-	spriteInterfaceType = reflect.TypeFor[Sprite]()
-)
+var scheduler *coroutine.Scheduler
 
 var defaultDebugFlags atomic.Uint32
 
@@ -86,7 +82,7 @@ type Game struct {
 	Camera Camera
 	camera *cameraImpl
 
-	spriteTypes      map[string]reflect.Type
+	objects          coreproject.ObjectModel[Sprite]
 	spritePrototypes map[string]Sprite
 	sounds           map[string]sound
 
@@ -170,13 +166,9 @@ func (p *Game) initGame(sprites []Sprite) *Game {
 	p.bindScriptEvents()
 	p.spritePrototypes = make(map[string]Sprite)
 	p.sounds = make(map[string]sound)
-	p.spriteTypes = make(map[string]reflect.Type)
+	p.objects = coreproject.NewObjectModel(sprites)
 	p.syncBuffer = engine.NewSpriteSyncBuffer(initialSpriteSyncBufferSize)
 	p.penSyncBuffer = engine.NewPenSyncBuffer(initialPenSyncBufferSize)
-	for _, spr := range sprites {
-		tySpr := reflect.TypeOf(spr).Elem()
-		p.spriteTypes[tySpr.Name()] = tySpr
-	}
 	return p
 }
 

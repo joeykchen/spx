@@ -25,6 +25,12 @@ The command freezes `GOWORK` and `GOFLAGS` for the invocation and verifies the
 module selection and graph metadata before and after both Go builds. The built
 bridge and payload are content-digested.
 
+When building from a local SPX checkout, the launcher uses the ixgo2 version
+selected by Go. To test a local interpreter, set `IXGO2_ROOT` to its checkout.
+An existing project or workspace mapping takes precedence. The launcher
+validates the override and applies it in a temporary module or workspace
+file, leaving the project's files untouched.
+
 An explicit `SPX_RUNTIME_LOCAL_MANIFEST` or `SPX_RUNTIME_ASSET_DIR` takes
 priority and fails closed. Otherwise, the command uses the verified release
 cache and download first. When the selected SPX module is a source checkout,

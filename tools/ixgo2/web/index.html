@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPX Builder · Web 运行测试</title>
+<style>
+:root {color-scheme:dark; font:14px/1.45 system-ui,sans-serif; color:#f0f7fa; background:#10191f}
+* {box-sizing:border-box}
+body {margin:0; height:100dvh; display:flex; flex-direction:column}
+header,section,footer {display:flex; align-items:center; gap:10px; padding:10px clamp(10px,2.3vw,32px)}
+header {border-bottom:1px solid #34434e; flex-wrap:wrap}
+header strong {font-size:16px; font-weight:650; white-space:nowrap}
+#name {color:#a4f3df; max-width:36vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#state {color:#b1bdc5; margin-right:auto; font-size:13px}
+section {background:#18262f; justify-content:space-between; gap:12px}
+section div {display:grid; gap:1px; font-size:12px; color:#b6c8d3}
+section strong {font-size:clamp(19px,2.2vw,26px); color:#f1f7f9; line-height:1.25; font-variant-numeric:tabular-nums}
+section #ticks, section #draws {color:#8af0d2}
+button,select {border-radius:7px; padding:7px 13px; font:inherit; background:#233642; color:inherit; border:1px solid #425866; cursor:pointer}
+button:enabled:hover {border-color:#89e1cd}
+button.primary {background:#9af5db; color:#0e2927; border-color:transparent; font-weight:600}
+button:disabled {cursor:default; opacity:.45}
+main {background:#fff; min-height:0; flex:1; position:relative}
+iframe {border:none; width:100%; height:100%; display:block}
+footer {justify-content:space-between; color:#acbdc5; font-size:12px; padding-block:6px; font-variant-numeric:tabular-nums}
+#warning {white-space:pre-wrap; overflow:auto; background:#541d2e; color:#ffdee8; padding:10px 20px; margin:0; max-height:25vh}
+dialog {padding:16px; width:min(92vw,970px); background:#18262f; color:inherit; border-radius:10px; border:1px solid #425866}
+dialog::backdrop {background:#071116bb}
+dialog form {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+dialog form label {margin-right:auto}
+textarea {width:100%; height:60vh; padding:12px; font:14px/1.6 ui-monospace,monospace; background:#10191f; border:1px solid #3c4c58; border-radius:8px; color:#e0f5f9; resize:vertical; tab-size:4; margin:10px 0}
+dialog small {color:#c3d4df}
+@media(max-width:720px){section{gap:4px}section div{font-size:11px}section strong{font-size:17px}header{gap:6px}button{padding:6px 8px}#state{display:block;width:100%}footer{flex-wrap:wrap;gap:2px}}
+</style>
+</head>
+<body>
+<header>
+<strong>SPX Builder <span id="name"></span></strong><span id="state">正在准备项目…</span>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<button id="load" disabled>打开项目目录</button>
+<button id="stop" disabled>停止</button><button id="restart" disabled>重新运行</button>
+<button id="open" class="primary" disabled>编辑源码</button>
+</header>
+<section aria-label="最近十秒统计">
+<div>引擎 FPS<strong id="updates">—</strong></div>
+<div>模拟步 / 秒<strong id="ticks">—</strong></div>
+<div>绘制回调 / 秒<strong id="draws">—</strong></div>
+<div>绘制间隔 P95<strong id="p95">—</strong></div>
+<div>统计时长<strong id="duration">—</strong></div>
+</section>
+<pre hidden id="warning"></pre>
+<main><iframe id="runner" title="SPX 游戏舞台" allow="autoplay; fullscreen"></iframe></main>
+<footer><span id="details">等待 Builder 实例</span><span id="digest"></span></footer>
+<dialog id="editor"><form method="dialog">
+<label>项目源码　<select id="filename"></select></label>
+<button value="cancel">取消</button>
+<button type="button" class="primary" id="apply">应用并重启</button>
+</form>
+<textarea spellcheck="false" wrap="off" id="source" aria-label="编辑当前脚本"></textarea>
+<small>修改保留在当前页面。切换文件会丢弃未应用的修改，刷新页面可还原全部源码。</small>
+</dialog>
+<script src="builder.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>

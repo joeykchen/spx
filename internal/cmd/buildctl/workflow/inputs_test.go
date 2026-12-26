@@ -116,6 +116,7 @@ var scene string
 func main() {}
 `)
 	write("cmd/ispx/scene.txt", "first")
+	write("lib/bindings.go", "//go:build ixgo2_noreflect\n\npackage local")
 	write("recipe/export.go", "package recipe")
 	digest := func() string { return goDigest(t, root, "./cmd/ispx", "recipe/*.go") }
 	before := digest()
@@ -124,7 +125,7 @@ func main() {}
 	if digest() != before {
 		t.Fatal("unselected platform and test files invalidated the Web interpreter")
 	}
-	for _, name := range []string{"cmd/ispx/scene.txt", "lib/lib.go", "recipe/export.go"} {
+	for _, name := range []string{"cmd/ispx/scene.txt", "lib/lib.go", "lib/bindings.go", "recipe/export.go"} {
 		path := filepath.Join(root, name)
 		write(name, readBuildFile(t, path)+"\n")
 		after := digest()

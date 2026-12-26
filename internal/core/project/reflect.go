@@ -41,6 +41,11 @@ func FindFieldPtr(v reflect.Value, name string, from int) any {
 	if v.Kind() != reflect.Struct || !v.CanAddr() {
 		return nil
 	}
+	if addr := v.Addr(); addr.CanInterface() {
+		if fields, ok := reflect.TypeAssert[DynamicFields](addr); ok {
+			return fields.SPXFieldPtr(name)
+		}
+	}
 	t := v.Type()
 	for i, n := from, v.NumField(); i < n; i++ {
 		tFld := t.Field(i)

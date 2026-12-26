@@ -225,8 +225,8 @@ func (p *Game) dispatchTouchEvents() {
 }
 
 func (p *Game) buildTouchFilters() map[string]*touchFilter {
-	filters := make(map[string]*touchFilter, len(p.spriteTypes))
-	for name := range p.spriteTypes {
+	filters := make(map[string]*touchFilter, len(p.objects.Types))
+	for name := range p.objects.Types {
 		layerIndex := len(filters) % touchLayerCount
 		filters[name] = &touchFilter{Layer: 1 << layerIndex}
 	}

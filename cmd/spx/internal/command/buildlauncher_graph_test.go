@@ -321,6 +321,7 @@ func TestLauncherGraphQueryFailures(t *testing.T) {
 }
 
 func TestResolveLauncherInputsRejectsIncompleteEnvironment(t *testing.T) {
+	t.Setenv("IXGO2_ROOT", "")
 	for _, tc := range []struct{ name, want string }{
 		{"missing go command", "resolve Go module file"},
 		{"outside module", "outside a Go module"},

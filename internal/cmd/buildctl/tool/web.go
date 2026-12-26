@@ -31,6 +31,9 @@ import (
 	"github.com/goplus/spx/v4/internal/cmd/buildctl/shared"
 )
 
+// WebBuildTags keeps dependency discovery and the installed interpreter in sync.
+const WebBuildTags = "-tags=ixgo2_noreflect"
+
 // Both installation and cleanup may replace ispx only if it contains SPX files.
 func checkInterpreterDir(dir string) error {
 	info, err := os.Lstat(dir)
@@ -99,7 +102,7 @@ func buildInterpreter(root, bin, stage string) error {
 		}
 	}
 	output := filepath.Join(stage, "ispx.wasm")
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", output, "./cmd/ispx")
+	cmd := exec.Command("go", "build", WebBuildTags, "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", output, "./cmd/ispx")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

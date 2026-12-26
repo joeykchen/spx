@@ -17,9 +17,9 @@
 package memfs
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -32,52 +32,77 @@ const (
 )
 
 // FS is a read-only filesystem backed by the caller's files.
+// Call Validate before mounting a new file map.
 type FS map[string][]byte
 
-// file implements [fs.File].
-type file struct {
-	name    string
-	content []byte
-	offset  int64
+// Validate rejects a file that also names the root or a parent directory.
+func (f FS) Validate() error {
+	conflict := func(name string) error {
+		return fmt.Errorf("%w: %q is both a file and a directory", fs.ErrInvalid, name)
+	}
+	if _, file := f["."]; file {
+		return conflict(".")
+	}
+	for name := range f {
+		for i := 1; i < len(name); i++ {
+			if name[i] != '/' {
+				continue
+			}
+			if _, file := f[name[:i]]; file {
+				return conflict(name[:i])
+			}
+		}
+	}
+	return nil
 }
 
-// dir implements [fs.ReadDirFile].
+type file struct {
+	fileInfo
+	data []byte
+}
+
 type dir struct {
+	fileInfo
 	fsys    FS
-	name    string
 	entries []fs.DirEntry
 }
 
-// fileInfo implements [fs.FileInfo].
 type fileInfo struct {
 	name string
 	size int64
 	mode fs.FileMode
 }
 
-// Open implements [fs.FS].
-func (f FS) Open(name string) (fs.File, error) {
+func (f FS) lookup(op, name string) (fileInfo, []byte, error) {
 	if !fs.ValidPath(name) {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+		return fileInfo{}, nil, &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
 	}
-
-	// Check if it's a file.
-	if content, ok := f[name]; ok {
-		return &file{
-			name:    name,
-			content: content,
-		}, nil
+	if data, ok := f[name]; ok {
+		return fileInfo{name, int64(len(data)), fileMode}, data, nil
 	}
-
-	// Check if it's a directory.
 	if f.hasDir(name) {
-		return &dir{
-			fsys: f,
-			name: name,
-		}, nil
+		return fileInfo{name, 0, dirMode}, nil, nil
 	}
+	return fileInfo{}, nil, &fs.PathError{Op: op, Path: name, Err: fs.ErrNotExist}
+}
 
-	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+func (f FS) Open(name string) (fs.File, error) {
+	info, data, err := f.lookup("open", name)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return &dir{fileInfo: info, fsys: f}, nil
+	}
+	return &file{info, data}, nil
+}
+
+func (f FS) Stat(name string) (fs.FileInfo, error) {
+	info, _, err := f.lookup("stat", name)
+	if err != nil {
+		return nil, err
+	}
+	return &info, nil
 }
 
 // ReadDir implements [fs.ReadDirFS].
@@ -91,54 +116,34 @@ func (f FS) ReadDir(name string) ([]fs.DirEntry, error) {
 		prefix = name + "/"
 	}
 
-	// Map entry names to whether they are directories (true = dir, false = file).
-	// If an entry appears both as a file and a directory prefix, it's a directory.
-	entries := make(map[string]bool)
-	for p := range f {
+	entries := make(map[string]*fileInfo)
+	for p, data := range f {
 		after, ok := strings.CutPrefix(p, prefix)
 		if !ok {
 			continue
 		}
-		entryName, _, isDir := strings.Cut(after, "/")
-		if entryName == "" {
+		child, _, directory := strings.Cut(after, "/")
+		if child == "" {
 			continue
 		}
-		entries[entryName] = isDir || entries[entryName]
+		info := entries[child]
+		if info == nil {
+			info = &fileInfo{child, int64(len(data)), fileMode}
+			entries[child] = info
+		}
+		if directory {
+			info.mode, info.size = dirMode, 0
+		}
 	}
-
-	// Check if the directory exists. The root directory always exists.
 	if name != "." && len(entries) == 0 {
 		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
 	}
-
-	des := make([]fs.DirEntry, 0, len(entries))
-	for _, entryName := range slices.Sorted(maps.Keys(entries)) {
-		mode, size := fileMode, int64(len(f[prefix+entryName]))
-		if entries[entryName] {
-			mode, size = dirMode, 0
-		}
-		des = append(des, fs.FileInfoToDirEntry(newFileInfo(entryName, size, mode)))
+	result := make([]fs.DirEntry, 0, len(entries))
+	for _, info := range entries {
+		result = append(result, info)
 	}
-	return des, nil
-}
-
-// Stat implements [fs.StatFS].
-func (f FS) Stat(name string) (fs.FileInfo, error) {
-	if !fs.ValidPath(name) {
-		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrInvalid}
-	}
-
-	// Check if it's a file.
-	if content, ok := f[name]; ok {
-		return newFileInfo(name, int64(len(content)), fileMode), nil
-	}
-
-	// Check if it's a directory.
-	if f.hasDir(name) {
-		return newFileInfo(name, 0, dirMode), nil
-	}
-
-	return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrNotExist}
+	slices.SortFunc(result, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return result, nil
 }
 
 // hasDir reports whether name exists as a directory.
@@ -155,40 +160,17 @@ func (f FS) hasDir(name string) bool {
 	return false
 }
 
-// Stat implements [fs.File].
-func (f *file) Stat() (fs.FileInfo, error) {
-	return newFileInfo(f.name, int64(len(f.content)), fileMode), nil
-}
-
-// Read implements [fs.File].
 func (f *file) Read(b []byte) (int, error) {
-	if f.offset >= int64(len(f.content)) {
+	if len(f.data) == 0 {
 		return 0, io.EOF
 	}
-
-	n := copy(b, f.content[f.offset:])
-	f.offset += int64(n)
+	n := copy(b, f.data)
+	f.data = f.data[n:]
 	return n, nil
 }
 
-// Close implements [fs.File].
-func (f *file) Close() error {
-	return nil
-}
-
-// Stat implements [fs.File].
-func (d *dir) Stat() (fs.FileInfo, error) {
-	return newFileInfo(d.name, 0, dirMode), nil
-}
-
-// Read implements [fs.File].
 func (d *dir) Read([]byte) (int, error) {
 	return 0, &fs.PathError{Op: "read", Path: d.name, Err: fs.ErrInvalid}
-}
-
-// Close implements [fs.File].
-func (d *dir) Close() error {
-	return nil
 }
 
 // ReadDir implements [fs.ReadDirFile].
@@ -207,23 +189,20 @@ func (d *dir) ReadDir(n int) ([]fs.DirEntry, error) {
 	if n <= 0 || n > len(d.entries) {
 		n = len(d.entries)
 	}
-	entries := d.entries[:n]
+	// Appending to a returned page must not overwrite the next page.
+	entries := d.entries[:n:n]
 	d.entries = d.entries[n:]
 	return entries, nil
 }
 
-func newFileInfo(name string, size int64, mode fs.FileMode) *fileInfo {
-	return &fileInfo{name: path.Base(name), size: size, mode: mode}
-}
-
-func (fi *fileInfo) Name() string { return fi.name }
-
-func (fi *fileInfo) Size() int64 { return fi.size }
-
-func (fi *fileInfo) Mode() fs.FileMode { return fi.mode }
-
-func (fi *fileInfo) ModTime() time.Time { return time.Unix(0, 0) }
-
-func (fi *fileInfo) IsDir() bool { return fi.mode.IsDir() }
-
-func (fi *fileInfo) Sys() any { return nil }
+// Return a snapshot so keeping metadata does not retain an open directory's FS.
+func (fi fileInfo) Stat() (fs.FileInfo, error)  { return &fi, nil }
+func (fi *fileInfo) Close() error               { return nil }
+func (fi *fileInfo) Info() (fs.FileInfo, error) { return fi, nil }
+func (fi *fileInfo) Type() fs.FileMode          { return fi.mode.Type() }
+func (fi *fileInfo) Name() string               { return path.Base(fi.name) }
+func (fi *fileInfo) Size() int64                { return fi.size }
+func (fi *fileInfo) Mode() fs.FileMode          { return fi.mode }
+func (fi *fileInfo) ModTime() time.Time         { return time.Unix(0, 0) }
+func (fi *fileInfo) IsDir() bool                { return fi.mode.IsDir() }
+func (fi *fileInfo) Sys() any                   { return nil }

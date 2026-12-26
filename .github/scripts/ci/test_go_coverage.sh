@@ -20,7 +20,7 @@ covered_web_test() {
   shift
   goroot="$(go env GOROOT)"
   # Go parses -exec as a command line, so preserve quotes around the path.
-  GOOS=js GOARCH=wasm covered_test "$profile" "-exec=\"$goroot/lib/wasm/go_js_wasm_exec\"" "$@"
+  GOOS=js GOARCH=wasm covered_test "$profile" "-exec=bash \"$goroot/lib/wasm/go_js_wasm_exec\"" "$@"
 }
 
 require_native_platform() {
@@ -68,7 +68,8 @@ case "${1:-}" in
   web)
     covered_web_test coverage-web.out -timeout=1m \
       ./internal/core/project ./internal/gdengine/binding/web ./internal/gdengine/impl \
-      ./internal/engine/wrap ./internal/engine/coroutine ./pkg/ispx ./cmd/ispx
+      ./internal/engine/wrap ./internal/engine/coroutine ./pkg/ispx ./cmd/ispx \
+      ./pkg/ispx/classes ./pkg/ispx/compiler ./pkg/ispx/runtime ./pkg/ispx/web
     covered_web_test coverage-web-touch.out -run '^Test(TouchSubscriptions|WebLiteralAssetLookup$)' .
     # These engine tests run in Node without a Godot host.
     covered_web_test coverage-web-engine.out \

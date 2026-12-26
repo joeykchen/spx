@@ -37,12 +37,17 @@ var (
 	// ErrAbortThread is the panic value used to stop the current coroutine.
 	ErrAbortThread = errors.New("abort thread")
 
-	// ErrStopThisScript signals Scratch-style termination to a procedure boundary.
-	ErrStopThisScript = errors.New("stop this script")
-
 	// ErrReentrantWait rejects a synchronous wait that would depend on its caller.
 	ErrReentrantWait = errors.New("coroutine: caller cannot synchronously wait for itself")
 )
+
+// ErrStopThisScript unwinds a single script or the nearest procedure.
+// Keep its identity independent of an ordinary error with the same text.
+const ErrStopThisScript = stopSignal("stop this script")
+
+type stopSignal string
+
+func (s stopSignal) Error() string { return string(s) }
 
 // PanicReport preserves an unhandled coroutine panic and its diagnostic context.
 type PanicReport struct {
@@ -87,6 +92,7 @@ type Scheduler struct {
 	redrawFrame    atomic.Int64
 	scriptRound    atomic.Uint64
 
+	warpEpoch    stime.Time // Immutable origin for all warp budgets in this scheduler.
 	nextThreadID atomic.Int64
 
 	// admissionEpoch is even while admission is open and odd while closed.
@@ -119,6 +125,7 @@ type runnableState struct {
 func New(onPanic func(PanicReport)) *Scheduler {
 	p := &Scheduler{
 		onPanic:           onPanic,
+		warpEpoch:         stime.Now(),
 		shutdownGate:      make(chan struct{}, 1),
 		allThreads:        make(map[Thread]struct{}),
 		runnableState:     newRunnableState(),
@@ -169,7 +176,13 @@ func (p *Scheduler) Caller() Thread {
 	if p == nil {
 		return nil
 	}
-	value, ok := p.goroutineThreads.Load(gid.Get())
+	// The running script can identify itself without a map lookup. A
+	// registered goroutine may also call us before or after a script slice.
+	id := gid.Get()
+	if me := p.Current(); me != nil && me.goroutineID == id {
+		return me
+	}
+	value, ok := p.goroutineThreads.Load(id)
 	if !ok {
 		return nil
 	}

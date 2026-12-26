@@ -101,7 +101,7 @@ func (p *Scheduler) yieldAtFrame(me Thread, kind waitKind) {
 // Admit a new round only after all runnable scripts have yielded.
 func (p *Scheduler) queueNextRound(state *updateState) bool {
 	if p.redrawFrame.Load() == state.frame ||
-		!time.Now().Before(state.workDeadline) || !p.hasLoopContinuation() {
+		time.Until(state.workDeadline) <= 0 || !p.hasLoopContinuation() {
 		return false
 	}
 	// A script round does not advance the frame clock.

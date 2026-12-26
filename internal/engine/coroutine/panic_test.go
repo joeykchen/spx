@@ -94,6 +94,9 @@ func TestFinishThreadCleansLifecycleStateWhenPanicHandlerPanics(t *testing.T) {
 	go func() {
 		goroutineID := gid.Get()
 		scheduler.goroutineThreads.Store(goroutineID, worker)
+		if scheduler.Caller() != worker {
+			t.Error("registered goroutine lost its identity outside a script slice")
+		}
 		scheduler.runMu.Lock()
 		scheduler.current.Store(worker)
 		defer func() { recovered <- recover() }()

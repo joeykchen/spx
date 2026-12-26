@@ -1223,7 +1223,7 @@ func TestColdLoadKeepsUnregisteredSpriteFieldsUnloaded(t *testing.T) {
 	}{}
 	files := gameTestFS{}
 	setupGameTestRuntime(t, files, game, nil, false)
-	game.spriteTypes["Data"] = reflect.TypeFor[int]()
+	game.objects.Types["Data"] = reflect.TypeFor[int]()
 	gamer := reflect.ValueOf(game).Elem()
 	plan, err := game.prepareProject(files, &coreproject.ProjectConfig{}, gamer)
 	if err != nil {
@@ -1248,7 +1248,7 @@ func TestColdStageKeepsLazyLoadFailureBeforeLaterParseFailure(t *testing.T) {
 	var game Game
 	game.scene.init()
 	game.spritePrototypes = make(map[string]Sprite)
-	game.spriteTypes = map[string]reflect.Type{"Sprite": reflect.TypeFor[collisionLayerOrderSprite]()}
+	game.objects.Types = map[string]reflect.Type{"Sprite": reflect.TypeFor[collisionLayerOrderSprite]()}
 	game.fs = gameTestFS{}
 	_, err := game.loadStageEntries(reflect.Value{}, []any{
 		"Sprite", coreproject.StageShape{"type": "measure", "size": "invalid"},
@@ -1635,9 +1635,10 @@ func TestTouchFiltersReuseLayersAndCurrentTargets(t *testing.T) {
 	for _, count := range []int{0, 1, 32, 33, 64, 65} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			setupRuntimeScheduler(t)
-			game := &Game{autoTouchLayers: true, spriteTypes: make(map[string]reflect.Type)}
+			game := &Game{autoTouchLayers: true}
+			game.objects.Types = make(map[string]reflect.Type)
 			for i := range count {
-				game.spriteTypes[fmt.Sprintf("Sprite%d", i)] = reflect.TypeFor[collisionLayerOrderSprite]()
+				game.objects.Types[fmt.Sprintf("Sprite%d", i)] = reflect.TypeFor[collisionLayerOrderSprite]()
 			}
 			game.touchFilters = game.buildTouchFilters()
 			groups := make(map[int64][]string)

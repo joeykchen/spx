@@ -17,6 +17,7 @@
 package spx
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -1698,6 +1699,45 @@ func TestConditionDoesNotReenterRunningHandler(t *testing.T) {
 
 // Redraw and explicit wait boundaries.
 
+func TestLoopYieldBoundaries(t *testing.T) {
+	s := setupRuntimeScheduler(t)
+	clock.Start()
+	t.Cleanup(clock.Start)
+	var rounds []uint64
+	th := s.Create(nil, func(coroutine.Thread) {
+		unexpected := func() { t.Error("empty loop called its body") }
+		Forever(nil)
+		Repeat(3, nil)
+		Repeat(-1, unexpected)
+		RepeatUntil(nil, unexpected)
+		RepeatUntil(func() bool {
+			t.Error("nil body evaluated condition")
+			return true
+		}, nil)
+		WaitUntil(nil)
+
+		record := func() { rounds = append(rounds, s.ScriptRound()) }
+		Repeat(2, record)
+		iterations, checks := 0, 0
+		RepeatUntil(func() bool { return iterations == 2 }, func() {
+			iterations++
+			record()
+		})
+		WaitUntil(func() bool {
+			checks++
+			record()
+			return checks == 3
+		})
+		record()
+	})
+	s.JoinFirstSlice(th)
+	s.Update()
+	// Only a failed WaitUntil check yields. The final check returns immediately.
+	if want := []uint64{0, 1, 2, 3, 4, 5, 6, 6}; !slices.Equal(rounds, want) {
+		t.Fatalf("script rounds = %v, want %v", rounds, want)
+	}
+}
+
 func TestNonVisualLoopsShareFrame(t *testing.T) {
 	currentScheduler, _ := setupRuntimeEventGame(t)
 	clock.Start()
@@ -1922,32 +1962,68 @@ func TestSoundControlsRequestRedrawBoundary(t *testing.T) {
 
 // Procedure and warp control flow.
 
-func TestProcedureConsumesStopThisScript(t *testing.T) {
-	Procedure(func() {
-		panic(coroutine.ErrStopThisScript)
-	})
-}
-
-func TestProcedurePropagatesOtherPanics(t *testing.T) {
-	tests := []struct {
-		name  string
-		panic any
+func TestStopThisScriptPreservesOtherPanics(t *testing.T) {
+	sameText := errors.New(coroutine.ErrStopThisScript.Error())
+	for _, tc := range []struct {
+		name   string
+		signal any
+		want   any
 	}{
-		{name: "abort thread", panic: coroutine.ErrAbortThread},
-		{name: "user panic", panic: "user panic"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			defer func() {
-				if got := recover(); got != test.panic {
-					t.Fatalf("panic = %v, want %v", got, test.panic)
-				}
+		{name: "normal"},
+		{name: "stop", signal: coroutine.ErrStopThisScript},
+		{name: "error with same message", signal: sameText, want: sameText},
+		{name: "plain string", signal: "stop this script", want: "stop this script"},
+		{name: "abort", signal: coroutine.ErrAbortThread, want: coroutine.ErrAbortThread},
+		{name: "panic", signal: "failure", want: "failure"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got any
+			returned := false
+			func() {
+				defer func() { got = recover() }()
+				Procedure(func() {
+					if tc.signal != nil {
+						panic(tc.signal)
+					}
+				})
+				returned = true
 			}()
-			Procedure(func() {
-				panic(test.panic)
-			})
+			if got != tc.want || returned != (tc.want == nil) {
+				t.Fatalf("procedure boundary: panic=%v, returned=%v, want panic %v", got, returned, tc.want)
+			}
+			if engine.IsAbortThreadError(got) != (tc.want == coroutine.ErrAbortThread) {
+				t.Fatalf("abort classification changed for %v", got)
+			}
 		})
 	}
+}
+
+func TestPromotedStop(t *testing.T) {
+	for _, caller := range []interface{ Stop(StopKind) }{new(Game), new(SpriteImpl)} {
+		Procedure(func() {
+			caller.Stop(ThisScript)
+			t.Errorf("%T continued after stop", caller)
+		})
+	}
+	for _, caller := range []interface{ Stop(StopKind) }{(*Game)(nil), (*SpriteImpl)(nil), (*scriptEventBindings)(nil)} {
+		func() {
+			defer func() {
+				if v := recover(); v == nil || engine.IsStopThisScriptError(v) {
+					t.Errorf("%T nil receiver panic = %v", caller, v)
+				}
+			}()
+			caller.Stop(ThisScript)
+		}()
+	}
+}
+
+func TestProcedurePropagatesNilPanic(t *testing.T) {
+	t.Setenv("GODEBUG", "panicnil=1")
+	Warp(nil)
+	Procedure(nil)
+	defer func() { _ = recover() }()
+	Procedure(func() { panic(nil) })
+	t.Fatal("procedure swallowed panic(nil)")
 }
 
 func TestProcedureScopesStopThisScriptAcrossRepeat(t *testing.T) {
@@ -1976,6 +2052,39 @@ func TestProcedureScopesStopThisScriptAcrossRepeat(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("stop-this-script boundary did not return from procedure")
+	}
+}
+
+func TestWarpRestoresStateAfterPanic(t *testing.T) {
+	for _, initial := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disabled", true: "enabled"}[initial], func(t *testing.T) {
+			current := setupRuntimeScheduler(t)
+			if IsRunWithoutScreenRefresh() || SetRunWithoutScreenRefresh(true) || !engine.ShouldWaitNextFrame() {
+				t.Fatal("warp mode affected a caller outside its coroutine")
+			}
+			thread := current.Create("warp", func(coroutine.Thread) {
+				if SetRunWithoutScreenRefresh(initial) {
+					t.Error("new coroutine started in warp mode")
+				}
+				func() {
+					defer func() {
+						if got := recover(); got != "warp failure" {
+							t.Errorf("warp panic = %v, want warp failure", got)
+						}
+					}()
+					Warp(func() {
+						if !IsRunWithoutScreenRefresh() || engine.ShouldWaitNextFrame() {
+							t.Error("warp did not suppress the initial frame wait")
+						}
+						Warp(func() { panic("warp failure") })
+					})
+				}()
+				if IsRunWithoutScreenRefresh() != initial || SetRunWithoutScreenRefresh(false) != initial || !engine.ShouldWaitNextFrame() {
+					t.Error("warp did not restore the previous state after panic")
+				}
+			})
+			current.Join(thread)
+		})
 	}
 }
 

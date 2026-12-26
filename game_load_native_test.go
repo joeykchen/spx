@@ -344,7 +344,7 @@ func TestLoadGameSpriteLoadPanicClosesResources(t *testing.T) {
 	files := gameTestFS{"index.json": `{}`}
 	game := &stagePlanGame{}
 	base := setupGameTestRuntime(t, files, game, nil, false)
-	base.spriteTypes["Dynamic"] = reflect.TypeFor[int]()
+	base.objects.Types["Dynamic"] = reflect.TypeFor[int]()
 	setupLoadGameFlags(t)
 	resource := &loadGameFS{gameTestFS: files}
 
@@ -506,7 +506,7 @@ func TestLoadGameRejectsLateConfigurationBeforeEngineChanges(t *testing.T) {
 			}
 			game := &preflightLoadGame{}
 			base := setupGameTestRuntime(t, files, game, nil, false)
-			base.spriteTypes = map[string]reflect.Type{"First": reflect.TypeFor[preflightLoadSprite](), "Second": reflect.TypeFor[preflightLoadSprite]()}
+			base.objects.Types = map[string]reflect.Type{"First": reflect.TypeFor[preflightLoadSprite](), "Second": reflect.TypeFor[preflightLoadSprite]()}
 			first, second := &preflightLoadSprite{}, &preflightLoadSprite{}
 			game.First, game.Second = first, second
 			fonts := &loadGameResMgr{}
@@ -560,7 +560,7 @@ func TestLoadGameAppliesPreparedMetadataToLiveFields(t *testing.T) {
 	game := &projectTestGame{}
 	base := setupGameTestRuntime(t, files, game, nil, false)
 	for _, name := range []string{"projectTestSprite", "Dynamic", "Value", "Lazy"} {
-		base.spriteTypes[name] = reflect.TypeFor[projectTestSprite]()
+		base.objects.Types[name] = reflect.TypeFor[projectTestSprite]()
 	}
 	pkgengine.PlatformMgr = &loadGamePlatformMgr{}
 	pkgengine.ResMgr = &loadGameResMgr{}
@@ -617,7 +617,7 @@ func TestGameNativeEntryAndDuplicateStartup(t *testing.T) {
 	setupRuntimeScheduler(t)
 	game := &stageLoadTestGame{}
 	XGot_Game_Main(game, &stageLoadTestSprite{})
-	if engine.GetGame() != &game.Game || game.gamer != game || game.spriteTypes["stageLoadTestSprite"] != reflect.TypeFor[stageLoadTestSprite]() {
+	if engine.GetGame() != &game.Game || game.gamer != game || game.objects.Types["stageLoadTestSprite"] != reflect.TypeFor[stageLoadTestSprite]() {
 		t.Fatal("main did not bind and initialize the game")
 	}
 	defer func() {
