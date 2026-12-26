@@ -167,6 +167,7 @@ var releaseSHA256 string
 // Published checks a release before running the game. A generic build can
 // still accept the legacy image-only input.
 func Published(host ispx.ReleaseHost) Loader {
+	host.Extensions = slices.Clone(host.Extensions)
 	host.Registrations = slices.Clone(host.Registrations)
 	return func(files map[string][]byte) (*ispx.Program, error) {
 		data, ok := files["program.ixb"]

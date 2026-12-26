@@ -33,8 +33,10 @@ type Release struct {
 // ReleaseHost pairs runtime bindings and generated adapter revisions.
 // The zero value selects the base SPX host.
 type ReleaseHost struct {
+	// Extensions lists module paths. Registrations and Contracts supply
+	// their runtime adapters and revisions without importing source tooling.
 	Name          string
-	Extension     string
+	Extensions    []string
 	Registrations []Registration
 	Contracts     func() map[string]string
 }
@@ -118,8 +120,13 @@ func (m Release) validate(h ReleaseHost) error {
 	if name := cmp.Or(h.Name, "spx"); name != m.Host {
 		return fmt.Errorf("ispx: release requires host %q, got %q", m.Host, name)
 	}
-	if h.Extension == "" && len(m.Extensions) != 0 || h.Extension != "" && (len(m.Extensions) != 1 || m.Extensions[h.Extension] == "") {
+	if len(m.Extensions) != len(h.Extensions) {
 		return errors.New("ispx: incompatible release extensions")
+	}
+	for _, path := range h.Extensions {
+		if m.Extensions[path] == "" {
+			return fmt.Errorf("ispx: missing release extension %q", path)
+		}
 	}
 	if !validDigest(m.SourceSHA256) || !validDigest(m.APISHA256) || m.Assets == nil || m.Extensions == nil || m.Tags == nil {
 		return errors.New("ispx: incomplete release metadata")
@@ -169,6 +176,9 @@ func AssetDigests(dir fs.FS) (map[string]string, error) {
 				return nil
 			}
 			return err
+		}
+		if name == "assets" && !d.IsDir() || strings.Contains(name, "\\") {
+			return fmt.Errorf("ispx: invalid asset path %q", name)
 		}
 		if strings.HasPrefix(d.Name(), ".") {
 			if d.IsDir() {

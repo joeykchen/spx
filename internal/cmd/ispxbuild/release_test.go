@@ -32,7 +32,7 @@ func TestReleasePreflight(t *testing.T) {
 	version := "forward"
 	var calls []int
 	host := ispx.ReleaseHost{
-		Name: "test", Extension: "test/plugin",
+		Name: "test", Extensions: []string{"test/plugin"},
 		Registrations: []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }},
 		Contracts:     func() map[string]string { return map[string]string{"report": version} },
 	}
@@ -52,7 +52,7 @@ func TestReleasePreflight(t *testing.T) {
 		return m
 	}
 	m := publish()
-	if len(m.Assets) != 1 || len(m.Assets["assets/frame.bin"]) != 64 || m.Tools["engine"] == "" || m.Extensions[host.Extension] == "" || m.Image.Target != "js/wasm" || !slices.Equal(m.Tags, []string{"ixgo2_noreflect", "ixgo2_nomemo"}) || !slices.Equal(m.Image.Entries, []string{"main"}) || len(m.APISHA256) != 64 || len(m.SourceSHA256) != 64 {
+	if len(m.Assets) != 1 || len(m.Assets["assets/frame.bin"]) != 64 || m.Tools["engine"] == "" || m.Extensions["test/plugin"] == "" || m.Image.Target != "js/wasm" || !slices.Equal(m.Tags, []string{"ixgo2_noreflect", "ixgo2_nomemo"}) || !slices.Equal(m.Image.Entries, []string{"main"}) || len(m.APISHA256) != 64 || len(m.SourceSHA256) != 64 {
 		t.Fatalf("unexpected release: %+v", m)
 	}
 	root := os.DirFS(dir)

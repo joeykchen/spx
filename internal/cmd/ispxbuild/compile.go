@@ -2,10 +2,12 @@
 package ispxbuild
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -43,7 +45,12 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 		return err
 	}
 	var m ispx.Release
-	p, err := compiler.OpenForRelease(dir, &m, opts...)
+	var p *ispx.Program
+	if o.manifest == "" {
+		p, err = compiler.Open(dir, opts...)
+	} else {
+		p, err = compiler.OpenForRelease(dir, &m, opts...)
+	}
 	if err != nil {
 		return err
 	}
@@ -52,30 +59,15 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 		return err
 	}
 	if o.plan != "" || o.manifest != "" {
-		linked, manifest, err := host.Inspect(data, p.EntryPoints())
+		linked, image, err := host.Inspect(data, p.EntryPoints())
 		if err != nil {
 			return err
 		}
-		m.Image = manifest
-		m.Host = host.Name
-		if m.Host == "" {
-			m.Host = "spx"
-		}
+		m.Image = image
+		m.Host = cmp.Or(host.Name, "spx")
 		if o.manifest != "" {
-			m.Assets, err = ispx.AssetDigests(dir)
-			if err != nil {
+			if err := o.describe(dir, &m, host); err != nil {
 				return err
-			}
-			meta := release.DefaultReleaseMeta()
-			m.Tools = map[string]string{"spx": meta.SPXVersion, "go": runtime.Version(), "ixgo2": moduleVersion("github.com/joeykchen/ixgo2"), "xgo": moduleVersion("github.com/goplus/xgo"), "engine": meta.Runtime.Version}
-			m.Tools["ixgo2gen"] = m.Tools["ixgo2"]
-			m.Extensions = map[string]string{}
-			if host.Extension != "" {
-				m.Extensions[host.Extension] = moduleVersion(host.Extension)
-			}
-			m.Tags = []string{}
-			if o.tags != "" {
-				m.Tags = strings.Split(o.tags, ",")
 			}
 		}
 		if o.plan != "" {
@@ -84,20 +76,39 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 			}
 		}
 	}
-	if err := os.WriteFile(o.image, data, 0644); err != nil {
+	if err := os.WriteFile(o.image, data, 0644); err != nil || o.manifest == "" {
 		return err
 	}
-	if o.manifest != "" {
-		raw, err := json.MarshalIndent(m, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(o.manifest, raw, 0644); err != nil {
-			return err
-		}
-		fmt.Printf("%x\n", sha256.Sum256(raw))
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return err
 	}
+	if err := os.WriteFile(o.manifest, raw, 0644); err != nil {
+		return err
+	}
+	fmt.Printf("%x\n", sha256.Sum256(raw))
 	return nil
+}
+
+func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) error {
+	meta := release.DefaultReleaseMeta()
+	ix := moduleVersion("github.com/joeykchen/ixgo2")
+	m.Tools = map[string]string{
+		"go": runtime.Version(), "xgo": moduleVersion("github.com/goplus/xgo"),
+		"ixgo2": ix, "ixgo2gen": ix,
+		"spx": meta.SPXVersion, "engine": meta.Runtime.Version,
+	}
+	m.Extensions = map[string]string{}
+	for _, path := range host.Extensions {
+		m.Extensions[path] = moduleVersion(path)
+	}
+	m.Tags = []string{}
+	if o.tags != "" {
+		m.Tags = strings.Split(o.tags, ",")
+	}
+	assets, err := ispx.AssetDigests(dir)
+	m.Assets = assets
+	return err
 }
 
 func moduleVersion(path string) string {

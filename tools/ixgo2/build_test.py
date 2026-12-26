@@ -11,7 +11,7 @@ class BuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "previous build"
             (out / "ispx.wasm.tags").mkdir(parents=True)
-            files = [out / name for name in ("program.ixb", "ispx.wasm", "wasm_exec.js")]
+            files = [out / name for name in ("program.ixb", "program.ixb.json", "ispx.wasm", "wasm_exec.js")]
             for file in files:
                 file.write_bytes(b"previous")
             result = subprocess.run(
