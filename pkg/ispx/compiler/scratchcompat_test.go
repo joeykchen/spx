@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
+	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -86,6 +87,9 @@ func main() {
 	pointer := spx.NewValue(-1.0)
 	if compat.ResolveCostumeIndex(resolver, &pointer) != -1 {
 		panic("costume selector unwrapped a pointer")
+	}
+	if !spx.Equal(pointer, -1) || spx.Equal(&pointer, -1) {
+		panic("comparison lost the distinction between a value and its pointer")
 	}
 	defer spx.ResetRandomSeed()
 	spx.SetRandomSeed(17)
@@ -193,8 +197,10 @@ func (t *volumeTarget) ChangeSoundEffect(kind spx.SoundEffectKind, delta float64
 
 func TestScratchCompatScript(t *testing.T) {
 	p := mustCompile(t, map[string][]byte{"main.xgo": []byte(scratchCompatSource)})
-	if code, err := p.RunMain(); code != 0 || err != nil {
-		t.Fatalf("RunMain = %d,%v", code, err)
+	for _, program := range []*ispx.Program{p, reload(t, p)} {
+		if code, err := program.RunMain(); code != 0 || err != nil {
+			t.Fatalf("RunMain = %d,%v", code, err)
+		}
 	}
 }
 

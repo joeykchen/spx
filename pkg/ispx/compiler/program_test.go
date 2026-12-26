@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
+	"github.com/goplus/spx/v4/pkg/ispx/internal/memfs"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -126,9 +127,14 @@ func TestCompilerReusesProgram(t *testing.T) {
 	}
 }
 
-func TestCompilerUsesConfiguredClasses(t *testing.T) {
-	files := map[string][]byte{"main.spx": []byte("println 1")}
+func TestCompilerUsesConfiguredSources(t *testing.T) {
+	const tagged = "//go:build scenario\n\npackage main\nconst answer = "
+	files := memfs.FS{
+		"main.spx":  []byte("println answer"),
+		"answer.go": []byte(tagged + "42"),
+	}
 	opt := WithHost(func(h *xgo.Host) {
+		h.Options.BuildTags = []string{"scenario"}
 		h.Frontend.GoxMod = []byte(`xgo 1.8.0
 project main.spx Game github.com/goplus/spx/v4
 class -embed *.unit SpriteImpl
@@ -138,16 +144,25 @@ class -embed *.unit SpriteImpl
 	if _, err := c.Compile(files); err != nil {
 		t.Fatal(err)
 	}
-	files["Part.unit"] = nil
+	files["ignored.go"] = []byte("//go:build !scenario\n\ninvalid")
+	if !c.matches(files) {
+		t.Fatal("a file excluded by the host invalidated the program")
+	}
+	files["Part.unit"] = []byte("println answer")
 	if c.matches(files) {
 		t.Fatal("missed work extension installed by the host")
 	}
-	p, err := Open(fstest.MapFS{"main.spx": {Data: files["main.spx"]}, "Part.unit": {Data: []byte("println 42")}}, opt)
+	p, err := Open(files, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mustGame(t, p).Sprites["Part"] == nil {
 		t.Fatal("Open ignored work extension installed by host")
+	}
+	delete(files, "Part.unit")
+	files["answer.go"] = []byte(tagged + "43")
+	if c.matches(files) {
+		t.Fatal("ignored an edit to a selected file")
 	}
 }
 
@@ -202,12 +217,13 @@ func main() { state++; report(state) }
 // the host to configure must leave that launcher untouched.
 func TestGameEntryIsolation(t *testing.T) {
 	var starts []int
+	var g *classes.Game
 	p := mustCompile(t, map[string][]byte{
 		"main.spx": []byte("var total int\ntotal += 2\n"),
 		"Part.spx": []byte("total++\n"),
 	}, WithBindings(func(b ixgo2.Bindings) {
 		b[spxPath+".XgoLaunch"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
-			g := f.Any(0).(*classes.Game)
+			g = f.Any(0).(*classes.Game)
 			g.MainEntry()
 			g.Sprites["Part"].Main()
 			starts = append(starts, *g.SPXFieldPtr("total").(*int))
@@ -220,6 +236,11 @@ func TestGameEntryIsolation(t *testing.T) {
 	runTwice(t, p)
 	if !slices.Equal(starts, []int{3, 3}) {
 		t.Fatal(starts)
+	}
+	// Native main returns before the engine delivers its events.
+	g.Sprites["Part"].Main()
+	if total := *g.SPXFieldPtr("total").(*int); total != 4 {
+		t.Fatalf("sprite after RunMain: total = %d", total)
 	}
 }
 
@@ -249,11 +270,12 @@ func TestProjectExtension(t *testing.T) {
 		t.Fatal("extension leaked into a default compilation")
 	}
 	for name, opt := range map[string]Option{
-		"nil option":       nil,
-		"nil bindings":     WithBindings(nil),
-		"nil registration": WithExtension(nil, "tools", path),
-		"invalid alias":    WithExtension(register, "bad-name", path),
-		"empty path":       WithExtension(register, "tools", ""),
+		"nil option":               nil,
+		"nil bindings":             WithBindings(nil),
+		"nil registration":         WithExtension(nil, "tools", path),
+		"nil checked registration": WithCheckedExtension(nil, "tools", path),
+		"invalid alias":            WithExtension(register, "bad-name", path),
+		"empty path":               WithExtension(register, "tools", ""),
 	} {
 		if _, err := Compile(map[string][]byte{projectEntry: []byte("println 1")}, opt); err == nil {
 			t.Errorf("accepted %s", name)
@@ -406,7 +428,37 @@ func init(){
 			if !errors.As(err, &fault) || fault.Value != tc.message {
 				t.Fatal(err)
 			}
+			if len(slices.Collect(fault.Frames())) == 0 {
+				t.Error("initializer panic lost its script stack")
+			}
 			checkPanicLog(t, &buf, tc.message, "main.init", "pkg.xgo", tc.line)
+
+			var reports int
+			p.OnInstance = func(i *ixgo2.Instance) {
+				i.SetUnhandledPanic(func(ixgo2.PanicError) { reports++ })
+			}
+			if _, err := p.Instantiate(); err == nil || reports != 1 || buf.Len() != 0 {
+				t.Fatalf("custom panic hook got %d reports, default log %q, error %v", reports, buf.String(), err)
+			}
 		})
+	}
+}
+
+func TestExitDuringInit(t *testing.T) {
+	for _, code := range []int{0, 7} {
+		p := mustCompile(t, map[string][]byte{
+			"main.spx": []byte(`println "unexpected"`),
+			"pkg.xgo":  []byte(fmt.Sprintf("package main\nimport \"os\"\nfunc init(){ os.Exit(%d) }", code)),
+		})
+		for _, program := range []*ispx.Program{p, reload(t, p)} {
+			game, err := program.Instantiate()
+			var exit *ixgo2.ExitError
+			if game != nil || !errors.As(err, &exit) || exit.Code != code {
+				t.Errorf("Instantiate after os.Exit(%d) returned game %t, error %v", code, game != nil, err)
+			}
+			if got, err := program.RunMain(); got != code || err != nil {
+				t.Errorf("RunMain after os.Exit(%d) returned %d, %v", code, got, err)
+			}
+		}
 	}
 }

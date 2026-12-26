@@ -34,7 +34,8 @@ func waitForStart(t *testing.T, run func() (int, error), started <-chan struct{}
 
 func TestPreviewRebuild(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
-	calls := 0
+	var stale ixgo2.HostCallback
+	var calls, instances int
 	s := &session{
 		requestExit: func(code int64) {
 			if code != 0 {
@@ -44,9 +45,10 @@ func TestPreviewRebuild(t *testing.T) {
 		},
 		load: compiler.New(waitBinding(started, release), compiler.WithBindings(func(b ixgo2.Bindings) {
 			b["advance"] = func() { calls++ }
+			b["save"] = ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame) { stale = f.Callback(0) })
 		})).Compile,
 	}
-	if err := s.build(map[string][]byte{"main.xgo": []byte("wait()")}); err != nil {
+	if err := s.build(map[string][]byte{"main.xgo": []byte("save(func(){advance()}); wait()")}); err != nil {
 		t.Fatal(err)
 	}
 	finished := waitForStart(t, s.run, started)
@@ -60,6 +62,13 @@ func TestPreviewRebuild(t *testing.T) {
 		}
 	}
 	rebuild()
+	if stale == nil {
+		t.Fatal("callback was not registered")
+	}
+	stale()
+	if calls != 0 {
+		t.Fatal("retained callback still runs after rebuild")
+	}
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +85,14 @@ func TestPreviewRebuild(t *testing.T) {
 	if got, err := io.ReadAll(data); err != nil || string(got) != "{}" {
 		t.Fatalf("assets %q: %v", got, err)
 	}
+	s.program.OnInstance = func(*ixgo2.Instance) { instances++ }
 	for i := 0; i < 2; i++ {
 		if code, err := s.run(); code != 0 || err != nil {
 			t.Fatalf("run %d: %d, %v", i, code, err)
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("edited runs: %d", calls)
+	if calls != 2 || instances != 2 {
+		t.Fatalf("edited runs: %d calls, %d instance hooks", calls, instances)
 	}
 	reject := func(files map[string][]byte, want string) {
 		t.Helper()

@@ -4,7 +4,7 @@
 
 ## 运行桌面项目
 
-默认使用 [go.mod](../../go.mod) 锁定的 ixgo2 版本。联调本地解释器时，可执行 `export IXGO2_ROOT=/path/to/ixgo2`。准备 Go 1.26 和[对应版本的 SPX 运行时](../../internal/release/runtime.lock.json)。以下命令均从 SPX 仓库根目录执行，临时设置的 `PATH` 只影响当前命令。
+桌面和 Web 共用按 `js/wasm` 目标生成的脚本 API 和选源规则。默认使用 [go.mod](../../go.mod) 锁定的 ixgo2 版本。联调本地解释器时，可执行 `export IXGO2_ROOT=/path/to/ixgo2`。准备 Go 1.26 和[对应版本的 SPX 运行时](../../internal/release/runtime.lock.json)。以下命令均从 SPX 仓库根目录执行，临时设置的 `PATH` 只影响当前命令。
 
 ```sh
 go build -o bin/spx ./cmd/spx
@@ -37,7 +37,7 @@ PATH="$PWD/bin:$PATH" spx run --mode builder --path ./tutorial/02-Dragon -o "$si
 
 预览和发布各用一个 `ispx.wasm`。预览版内含编译器和运行时，能直接编译脚本。发布版由本机编译器生成 `program.ixb`，浏览器中的 `ispx.wasm` 只负责加载和运行字节码。[Web 宿主](../../cmd/ispx/web/game.js) 另行加载 Godot 的 `engine.wasm`。
 
-从仓库根目录运行以下命令，每次发布选用独立输出目录。
+本次升级把镜像格式从 `IXG2` 更新为 `IXG6`。旧项目应从源码重新发布，同时替换 `program.ixb` 和配套的 Wasm 文件。每次发布选用独立输出目录。
 
 ```sh
 ./tools/ixgo2/build.sh --publish ./tutorial/01-Weather ./out/weather
@@ -90,15 +90,17 @@ import (
 需要包声明和隐式导入时，用 `ixgo2gen -extension -runtime` 生成扩展。[Builder AI](../../cmd/ispx/ai/internal/ispxai/host.go) 把下列选项封装为 `ispxai.Extension()`，供 Web 预览和本机离线编译器共用。
 
 ```go
-opt := compiler.WithExtension(ispxai.Register, "ai", ispxai.PackagePath)
+opt := compiler.WithCheckedExtension(ispxai.RegisterChecked, "ai", ispxai.PackagePath)
 program, err := compiler.Open(dir, opt)
 ```
 
-舞台和精灵可以直接使用 `ai`。普通 XGo 源文件需显式导入库。[字节码入口](../../cmd/ispx/ai/runtime/main_js.go) 仅从扩展的 `runtime` 子包导入 `RegisterBindings`。需要检查实例时可设置 `Program.OnInstance`，它会在脚本初始化前运行。
+`RegisterChecked` 遇到重复声明的包路径或已有绑定时返回错误。仍需覆盖已有实现的扩展可用 `WithExtension` 和 `Register`。舞台和精灵可以直接使用 `ai`。普通 XGo 源文件需显式导入库。[字节码入口](../../cmd/ispx/ai/runtime/main_js.go) 仅从扩展的 `runtime` 子包导入 `RegisterBindings`。
+
+`Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
 ## Web 重编与重启
 
-预览和编辑器可以用 `c := compiler.New(opts...)` 建立编译会话，串行调用 `c.Compile(files)`。脚本名称和内容都没变时，修改缩略图、测试文件或资源会复用已编译的程序。每次启动仍创建独立的游戏对象。编译失败会清除上次的入口。
+预览和编辑器可以用 `c := compiler.New(opts...)` 建立编译会话，串行调用 `c.Compile(files)`。脚本名称和内容都没变时，修改缩略图、测试文件或资源会复用已编译的程序。每次启动仍创建独立的游戏对象。编译失败会清除上次的入口。更换构建标签、目标或外部依赖后，请重新创建编译会话。Web 预览结束会中止旧实例，宿主仍需注销事件并释放所持的回调引用。
 
 从仓库根目录运行以下命令，检查 Sand 脚本的 12 步模拟状态、随机数序列和字节码重载。
 
@@ -168,11 +170,13 @@ ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用�
 
 新增常规函数、舞台方法或精灵接口方法后，运行 `make generate-runtime`。生成器读取 [gox.mod](../../gox.mod) 和原生 `XGot_Game_Main(Gamer, ...Sprite)`，自动生成类、入口、字段、事件和对象绑定。无需维护 JSON 清单。
 
+排查未导出的函数或方法时，可在 [生成命令](generate.go) 中加上 `-check -report-skipped`。生成器会把自动发现时跳过的符号、位置和类型原因写到标准错误，保留现有生成物。
+
 新增根包顶级函数时，[TestScriptExports](compiler/bindings_test.go) 会检查脚本能否访问它。确认开放的函数加入测试中的审核名单。仅供宿主使用的函数在生成配置中排除，重新生成后运行 `go test ./pkg/ispx/compiler -run TestScriptExports`。
 
 [生成命令](generate.go) 中的 `-xgolib` 复用 ixgo2 的 `stdlib/xgolib`，包括字符串、数值转换和字符串切片方法，例如 `"2.5".float` 和 `words.capitalize`。生成器把库的类型写入 `api.zip`，编译与重载字节码使用同一套绑定。
 
-`ixgo2gen` 默认使用 `js/wasm` 目标。两个输出目录都相对 `pkg/ispx` 解析。
+两个输出目录都相对 `pkg/ispx` 解析。
 
 - `-o internal/hostgen -runtime` 生成[源码宿主](internal/hostgen/bindings_gen.go)、`api.zip` 和独立的[运行时绑定](internal/hostgen/runtime/bindings_gen.go)。源码宿主复用运行时适配器，编译器和类型归档只随源码入口引入。
 - `-classpkg classes -classhooks SPX` 生成[动态类](classes/classes_gen.go)及引擎所需的字段、克隆和分组方法。宿主可以直接引用 `classes.Game` 和 `classes.Sprite`。

@@ -15,6 +15,7 @@ import (
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/memfs"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // The preview owns one engine session and one compiled project.
@@ -117,12 +118,25 @@ func (s *session) run() (int, error) {
 	}
 	done := make(chan struct{})
 	s.done = done
-	p := s.program
+	p := *s.program // Keep the hook below off the loader's cached Program.
 	s.mu.Unlock()
 
-	// Build and Shutdown can wait under the lock. Completion must therefore
-	// signal without reacquiring it, including on a panic.
-	defer close(done)
+	var instance *ixgo2.Instance
+	setup := p.OnInstance
+	p.OnInstance = func(i *ixgo2.Instance) {
+		instance = i
+		if setup != nil {
+			setup(i)
+		}
+	}
+	// Web main returns at teardown. Stop retained callbacks before waking
+	// Build or Shutdown, which may be waiting with the lock held.
+	defer func() {
+		if instance != nil {
+			instance.Abort()
+		}
+		close(done)
+	}()
 	return p.RunMain()
 }
 

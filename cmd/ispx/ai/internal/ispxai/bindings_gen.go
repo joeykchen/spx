@@ -11,9 +11,7 @@ import (
 // PackagePath is the script import path of this extension.
 const PackagePath = ixgenRuntime.PackagePath
 
-// Register installs the public declarations and interpreter bindings.
-func Register(h *xgo.Host) {
-	h.AddPackage(PackagePath, `package ai
+const ixgenDeclarations = `package ai
 
 func XGot_Player_XGox_OnCmd[T any](p *Player, handle func(T) error)    {}
 func XGot_Player_XGox_OnCmd__0[T any](p *Player, handle func(T) error) {}
@@ -31,7 +29,16 @@ func (*Player) SetRole__0(a0 string, a1 map[string]any)
 func (*Player) SetRole__1(a0 string)
 func (*Player) Think__0(a0 string, a1 map[string]any)
 func (*Player) Think__1(a0 string)
-`, Bindings())
+`
+
+// Register installs the public declarations and interpreter bindings.
+func Register(h *xgo.Host) {
+	h.AddPackage(PackagePath, ixgenDeclarations, Bindings())
+}
+
+// RegisterChecked rejects package and binding conflicts without changing h.
+func RegisterChecked(h *xgo.Host) error {
+	return h.AddPackageChecked(PackagePath, ixgenDeclarations, Bindings())
 }
 
 // Bindings returns native bindings with their script declarations.

@@ -17,7 +17,7 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
-		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("f7988635293936d96a8872d0f7a21f45c5f261033d4738dad33e5e7997b18fde"),
+		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("808df3856f9211642517630b270c0b5940d7382b62cc993080525df7b9961885"),
 		"github.com/goplus/spx/v4/internal/core/scratch": ixgo2.SourceFingerprint("bfa61d7c30408df3a3f4c822ac272505b91b647449fe3b90841c2f78640f43a0"),
 		"github.com/goplus/spx/v4/pkg/scratchcompat":     ixgo2.SourceFingerprint("8a6cd66153fc69a4b2683bc224936736c883cc1ab5fe153f886e45a53691983c"),
 		"github.com/goplus/spx/v4.XgoScalar":             ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) }),
@@ -280,13 +280,9 @@ func Bindings() ixgo2.Bindings {
 				f.SetAny(0, nil)
 			}
 		}),
-		"github.com/goplus/spx/v4.XgoListAppend": func(a0 any, a1 any) any { recv := ixgenHandle[spx.List](a0); recv.Append(a1); return recv },
-		"github.com/goplus/spx/v4.XgoListAt":     func(a0 any, a1 int) any { recv := ixgenHandle[spx.List](a0); return ixgenPack1(recv.At(a1)) },
-		"github.com/goplus/spx/v4.XgoListClear": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
-			recv := ixgenHandle[spx.List](f.Any(0))
-			recv.Clear()
-			f.SetAny(0, recv)
-		}),
+		"github.com/goplus/spx/v4.XgoListAppend":   func(a0 any, a1 any) any { recv := ixgenHandle[spx.List](a0); recv.Append(a1); return recv },
+		"github.com/goplus/spx/v4.XgoListAt":       func(a0 any, a1 int) any { recv := ixgenHandle[spx.List](a0); return ixgenPack1(recv.At(a1)) },
+		"github.com/goplus/spx/v4.XgoListClear":    func(a0 any) any { recv := ixgenHandle[spx.List](a0); recv.Clear(); return recv },
 		"github.com/goplus/spx/v4.XgoListContains": func(a0 any, a1 any) bool { recv := ixgenHandle[spx.List](a0); return recv.Contains(a1) },
 		"github.com/goplus/spx/v4.XgoListDelete":   func(a0 any, a1 int) any { recv := ixgenHandle[spx.List](a0); recv.Delete(a1); return recv },
 		"github.com/goplus/spx/v4.XgoListIndexOf":  func(a0 any, a1 any) int { recv := ixgenHandle[spx.List](a0); return recv.IndexOf(a1) },
@@ -736,31 +732,27 @@ func Bindings() ixgo2.Bindings {
 			r0 := recv.Int()
 			f.SetInt(0, r0)
 		}),
-		"github.com/goplus/spx/v4.XgoValueRaw": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
-			recv := spx.NewValue(f.Any(0))
-			r0 := recv.Raw()
-			f.SetAny(0, r0)
-		}),
+		"github.com/goplus/spx/v4.XgoValueRaw": func(a0 any) any { recv := spx.NewValue(a0); return recv.Raw() },
 		"github.com/goplus/spx/v4.XgoValueString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
 			recv := spx.NewValue(f.Any(0))
 			r0 := recv.String()
 			f.SetString(0, r0)
 		}),
-		"github.com/goplus/spx/v4.CharAt": ixgo2.HostSpec{GoFunc: spx.CharAt, Invoke: func(f ixgo2.CallFrame) {
-			r0 := spx.CharAt(f.String(0), f.Int(1))
-			f.SetString(0, r0)
-		}},
-		"github.com/goplus/spx/v4.XgoCompare": spx.Compare,
-		"github.com/goplus/spx/v4.Contains": ixgo2.HostSpec{GoFunc: spx.Contains, Invoke: func(f ixgo2.CallFrame) {
-			r0 := spx.Contains(f.String(0), f.String(1))
-			f.SetBool(0, r0)
-		}},
+		"github.com/goplus/spx/v4.CharAt": spx.CharAt,
+		"github.com/goplus/spx/v4.XgoCompare": ixgo2.HostFunc[func(any, any) int](func(f ixgo2.CallFrame) {
+			r0 := spx.Compare(f.Any(0), f.Any(1))
+			f.SetInt(0, r0)
+		}),
+		"github.com/goplus/spx/v4.Contains":  spx.Contains,
 		"github.com/goplus/spx/v4.DeltaTime": spx.DeltaTime,
 		"github.com/goplus/spx/v4.Div":       spx.Div,
-		"github.com/goplus/spx/v4.XgoEqual":  spx.Equal,
-		"github.com/goplus/spx/v4.Exit__0":   spx.Exit__0,
-		"github.com/goplus/spx/v4.Exit__1":   spx.Exit__1,
-		"github.com/goplus/spx/v4.FloorMod":  spx.FloorMod,
+		"github.com/goplus/spx/v4.XgoEqual": ixgo2.HostFunc[func(any, any) bool](func(f ixgo2.CallFrame) {
+			r0 := spx.Equal(f.Any(0), f.Any(1))
+			f.SetBool(0, r0)
+		}),
+		"github.com/goplus/spx/v4.Exit__0":  spx.Exit__0,
+		"github.com/goplus/spx/v4.Exit__1":  spx.Exit__1,
+		"github.com/goplus/spx/v4.FloorMod": spx.FloorMod,
 		"github.com/goplus/spx/v4.XgoGetInputSessionStatus": ixgo2.HostFunc[func() (string, string, bool, bool, int64, bool, int64, int, string)](func(f ixgo2.CallFrame) {
 			r0 := spx.GetInputSessionStatus()
 			f.SetString(0, string(r0.Mode))
@@ -773,7 +765,7 @@ func Bindings() ixgo2.Bindings {
 			f.SetInt(7, r0.FrameCount)
 			f.SetString(8, r0.Error)
 		}),
-		"github.com/goplus/spx/v4.XgoNilMonitor": ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*spx.Monitor)(nil)) }),
+		"github.com/goplus/spx/v4.XgoHandleMonitor": ixgo2.HostHandle[spx.Monitor](),
 		"github.com/goplus/spx/v4.XgoWidgetKind": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
 			switch x := f.Any(0).(type) {
 			case *spx.Monitor:
@@ -841,18 +833,18 @@ func Bindings() ixgo2.Bindings {
 			r0 := spx.SetRunWithoutScreenRefresh(f.Bool(0))
 			f.SetBool(0, r0)
 		}},
-		"github.com/goplus/spx/v4.TimeSinceLevelLoad": spx.TimeSinceLevelLoad,
-		"github.com/goplus/spx/v4/pkg/scratchcompat.CharAt": ixgo2.HostSpec{GoFunc: scratchcompat.CharAt, Invoke: func(f ixgo2.CallFrame) {
-			r0 := scratchcompat.CharAt(f.String(0), f.Int(1))
-			f.SetString(0, r0)
-		}},
-		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoCompare": scratchcompat.Compare,
-		"github.com/goplus/spx/v4/pkg/scratchcompat.Contains": ixgo2.HostSpec{GoFunc: scratchcompat.Contains, Invoke: func(f ixgo2.CallFrame) {
-			r0 := scratchcompat.Contains(f.String(0), f.String(1))
-			f.SetBool(0, r0)
-		}},
+		"github.com/goplus/spx/v4.TimeSinceLevelLoad":       spx.TimeSinceLevelLoad,
+		"github.com/goplus/spx/v4/pkg/scratchcompat.CharAt": scratchcompat.CharAt,
+		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoCompare": ixgo2.HostFunc[func(any, any) int](func(f ixgo2.CallFrame) {
+			r0 := scratchcompat.Compare(f.Any(0), f.Any(1))
+			f.SetInt(0, r0)
+		}),
+		"github.com/goplus/spx/v4/pkg/scratchcompat.Contains": scratchcompat.Contains,
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Div":      scratchcompat.Div,
-		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual": scratchcompat.Equal,
+		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual": ixgo2.HostFunc[func(any, any) bool](func(f ixgo2.CallFrame) {
+			r0 := scratchcompat.Equal(f.Any(0), f.Any(1))
+			f.SetBool(0, r0)
+		}),
 		"github.com/goplus/spx/v4/pkg/scratchcompat.FloorMod": scratchcompat.FloorMod,
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Iround": ixgo2.HostSpec{GoFunc: scratchcompat.Iround, Invoke: func(f ixgo2.CallFrame) {
 			r0 := scratchcompat.Iround(f.Float64(0))
@@ -876,7 +868,10 @@ func Bindings() ixgo2.Bindings {
 			f.SetInt(0, r0)
 		}),
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Quotient": scratchcompat.Quotient,
-		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoRand":  scratchcompat.Rand,
+		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoRand": ixgo2.HostFunc[func(any, any) float64](func(f ixgo2.CallFrame) {
+			r0 := scratchcompat.Rand(f.Any(0), f.Any(1))
+			f.SetFloat64(0, r0)
+		}),
 		"github.com/goplus/spx/v4/internal/base/numeric.Float64": ixgo2.HostSpec{GoFunc: numeric.Float64, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := numeric.Float64(f.Any(0))
 			f.SetFloat64(0, r0)
@@ -1037,12 +1032,7 @@ const XgoNewGameEntry = "XgoNewGame"
 
 // XgoNewGame creates a project in an initialized instance without launching it.
 func XgoNewGame(i *ixgo2.Instance) (*classes.Game, error) {
-	f, err := i.Bind(XgoNewGameEntry)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Release()
-	result, err := f.Call()
+	result, err := i.CallOnce(XgoNewGameEntry)
 	if err != nil {
 		return nil, err
 	}

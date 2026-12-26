@@ -25,6 +25,13 @@ func NewHost() xgo.Host { return hostgen.NewHost() }
 // Option configures a private host before the project is compiled.
 type Option func(*xgo.Host) error
 
+func (opt Option) apply(h *xgo.Host) error {
+	if opt == nil {
+		return errors.New("ispx: nil option")
+	}
+	return opt(h)
+}
+
 // WithBindings installs host implementations. Use [WithExtension] for
 // libraries that also need package declarations and an implicit import.
 func WithBindings(register ispx.Registration) Option {
@@ -47,12 +54,17 @@ func WithHost(register func(*xgo.Host)) Option {
 // WithExtension registers a library and imports it in the game and its sprites.
 // Plain XGo files can import the library explicitly.
 func WithExtension(register func(*xgo.Host), alias, pkgPath string) Option {
-	bind := WithHost(register)
+	return WithCheckedExtension(WithHost(register), alias, pkgPath)
+}
+
+// WithCheckedExtension imports an extension only if its registration succeeds.
+// Use it with ixgo2gen's RegisterChecked to reject duplicate packages and bindings.
+func WithCheckedExtension(register Option, alias, pkgPath string) Option {
 	return func(h *xgo.Host) error {
 		if pkgPath == "" || alias != "" && !token.IsIdentifier(alias) {
 			return errors.New("ispx: expected a package path and an optional import name")
 		}
-		if err := bind(h); err != nil {
+		if err := register.apply(h); err != nil {
 			return err
 		}
 		return h.Frontend.AddClassImport(projectEntry, alias, pkgPath)
@@ -66,7 +78,7 @@ var (
 
 // ReadFiles uses the default host's class rules from gox.mod. If an option
 // changes file discovery, use [Open] to apply it before reading the directory.
-func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost.Frontend.ReadFiles(dir) }
+func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost.ReadFiles(dir) }
 
 // Open configures the host before discovering and compiling project files.
 func Open(dir fs.FS, opts ...Option) (*ispx.Program, error) {
@@ -133,7 +145,7 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 	}
 	files := src.files
 	if src.dir != nil {
-		files, err = h.Frontend.ReadFiles(src.dir)
+		files, err = h.ReadFiles(src.dir)
 		if err != nil {
 			return nil, err
 		}
@@ -146,7 +158,7 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		return nil, err
 	}
 	if cache != nil {
-		cache.matches, err = h.Frontend.SourceMatcher(files)
+		cache.matches, err = h.SourceMatcher(files)
 		if err != nil {
 			return nil, err
 		}
@@ -166,10 +178,7 @@ func hostFor(p *ispx.Program, opts ...Option) (*xgo.Host, error) {
 	}
 	h.Bindings["os.Getenv"] = p.LookupEnv
 	for _, opt := range opts {
-		if opt == nil {
-			return nil, errors.New("ispx: nil option")
-		}
-		if err := opt(&h); err != nil {
+		if err := opt.apply(&h); err != nil {
 			return nil, err
 		}
 	}
