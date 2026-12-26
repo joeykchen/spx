@@ -49,7 +49,7 @@ func ParseCostumeIndex(selector string, current, count int) int {
 	if n, err := strconv.Atoi(selector); err == nil {
 		return WrapCostumeNumber(n, count)
 	}
-	n, ok := ParseNumber(selector)
+	n, ok := parseNumber(selector)
 	if !ok {
 		return -1
 	}

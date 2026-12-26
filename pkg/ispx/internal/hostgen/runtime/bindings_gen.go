@@ -17,7 +17,7 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
-		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("808df3856f9211642517630b270c0b5940d7382b62cc993080525df7b9961885"),
+		"github.com/goplus/spx/v4":                       ixgo2.SourceFingerprint("539be47b234599ab86068d432131d9241022c4ac3739c4472732a1bf83eb5736"),
 		"github.com/goplus/spx/v4/internal/core/scratch": ixgo2.SourceFingerprint("bfa61d7c30408df3a3f4c822ac272505b91b647449fe3b90841c2f78640f43a0"),
 		"github.com/goplus/spx/v4/pkg/scratchcompat":     ixgo2.SourceFingerprint("8a6cd66153fc69a4b2683bc224936736c883cc1ab5fe153f886e45a53691983c"),
 		"github.com/goplus/spx/v4.XgoScalar":             ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) }),
@@ -272,7 +272,7 @@ func Bindings() ixgo2.Bindings {
 		"github.com/goplus/spx/v4.XgoIEventSinksOnTimer": ixgo2.HostFunc[func(any, float64, func())](func(f ixgo2.CallFrame) {
 			ixgenHandle[spx.IEventSinks](f.Any(0)).OnTimer(f.Float64(1), ixgenCallback2(f.Callback(2)))
 		}),
-		"github.com/goplus/spx/v4.XgoValueList": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, ixgenHandle[spx.List](f.Any(0))) }),
+		"github.com/goplus/spx/v4.XgoValueList": ixgo2.HostFunc[func(any) any](ixgenNative[spx.List]),
 		"github.com/goplus/spx/v4.XgoWatchList": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			if p := ixgo2.WatchValue[spx.List](f, 0); p != nil {
 				f.SetAny(0, p)
@@ -280,12 +280,12 @@ func Bindings() ixgo2.Bindings {
 				f.SetAny(0, nil)
 			}
 		}),
-		"github.com/goplus/spx/v4.XgoListAppend":   func(a0 any, a1 any) any { recv := ixgenHandle[spx.List](a0); recv.Append(a1); return recv },
-		"github.com/goplus/spx/v4.XgoListAt":       func(a0 any, a1 int) any { recv := ixgenHandle[spx.List](a0); return ixgenPack1(recv.At(a1)) },
+		"github.com/goplus/spx/v4.XgoListAppend":   ixgo2.ValueUpdate(func(recv spx.List, v any) spx.List { recv.Append(v); return recv }),
+		"github.com/goplus/spx/v4.XgoListAt":       ixgo2.ValueQuery(func(recv spx.List, v int) any { return ixgenPack1(recv.At(v)) }),
 		"github.com/goplus/spx/v4.XgoListClear":    func(a0 any) any { recv := ixgenHandle[spx.List](a0); recv.Clear(); return recv },
-		"github.com/goplus/spx/v4.XgoListContains": func(a0 any, a1 any) bool { recv := ixgenHandle[spx.List](a0); return recv.Contains(a1) },
-		"github.com/goplus/spx/v4.XgoListDelete":   func(a0 any, a1 int) any { recv := ixgenHandle[spx.List](a0); recv.Delete(a1); return recv },
-		"github.com/goplus/spx/v4.XgoListIndexOf":  func(a0 any, a1 any) int { recv := ixgenHandle[spx.List](a0); return recv.IndexOf(a1) },
+		"github.com/goplus/spx/v4.XgoListContains": ixgo2.ValueQuery(func(recv spx.List, v any) bool { return recv.Contains(v) }),
+		"github.com/goplus/spx/v4.XgoListDelete":   ixgo2.ValueUpdate(func(recv spx.List, v int) spx.List { recv.Delete(v); return recv }),
+		"github.com/goplus/spx/v4.XgoListIndexOf":  ixgo2.ValueQuery(func(recv spx.List, v any) int { return recv.IndexOf(v) }),
 		"github.com/goplus/spx/v4.XgoListInit": ixgo2.HostFunc[func(any, []any) any](func(f ixgo2.CallFrame) {
 			recv := ixgenHandle[spx.List](f.Any(0))
 			recv.Init(ixgo2.HostSlice[any](f, 1)...)
@@ -300,17 +300,9 @@ func Bindings() ixgo2.Bindings {
 			recv.Insert(f.Int(1), f.Any(2))
 			f.SetAny(0, recv)
 		}),
-		"github.com/goplus/spx/v4.XgoListLen": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			recv := ixgenHandle[spx.List](f.Any(0))
-			r0 := recv.Len()
-			f.SetInt(0, r0)
-		}),
-		"github.com/goplus/spx/v4.XgoListSet": func(a0 any, a1 int, a2 any) { recv := ixgenHandle[spx.List](a0); recv.Set(a1, a2) },
-		"github.com/goplus/spx/v4.XgoListString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			recv := ixgenHandle[spx.List](f.Any(0))
-			r0 := recv.String()
-			f.SetString(0, r0)
-		}),
+		"github.com/goplus/spx/v4.XgoListLen":            ixgo2.ValueGetter(func(recv spx.List) int { return recv.Len() }, ixgo2.CallFrame.SetInt),
+		"github.com/goplus/spx/v4.XgoListSet":            func(a0 any, a1 int, a2 any) { recv := ixgenHandle[spx.List](a0); recv.Set(a1, a2) },
+		"github.com/goplus/spx/v4.XgoListString":         ixgo2.ValueGetter(func(recv spx.List) string { return recv.String() }, ixgo2.CallFrame.SetString),
 		"github.com/goplus/spx/v4.XgoMonitorChangeSize":  ixgo2.HostFunc[func(any, float64)](func(f ixgo2.CallFrame) { ixgenHandle[*spx.Monitor](f.Any(0)).ChangeSize(f.Float64(1)) }),
 		"github.com/goplus/spx/v4.XgoMonitorChangeXYpos": ixgo2.HostFunc[func(any, float64, float64)](func(f ixgo2.CallFrame) { ixgenHandle[*spx.Monitor](f.Any(0)).ChangeXYpos(f.Float64(1), f.Float64(2)) }),
 		"github.com/goplus/spx/v4.XgoMonitorChangeXpos":  ixgo2.HostFunc[func(any, float64)](func(f ixgo2.CallFrame) { ixgenHandle[*spx.Monitor](f.Any(0)).ChangeXpos(f.Float64(1)) }),
@@ -746,13 +738,10 @@ func Bindings() ixgo2.Bindings {
 		"github.com/goplus/spx/v4.Contains":  spx.Contains,
 		"github.com/goplus/spx/v4.DeltaTime": spx.DeltaTime,
 		"github.com/goplus/spx/v4.Div":       spx.Div,
-		"github.com/goplus/spx/v4.XgoEqual": ixgo2.HostFunc[func(any, any) bool](func(f ixgo2.CallFrame) {
-			r0 := spx.Equal(f.Any(0), f.Any(1))
-			f.SetBool(0, r0)
-		}),
-		"github.com/goplus/spx/v4.Exit__0":  spx.Exit__0,
-		"github.com/goplus/spx/v4.Exit__1":  spx.Exit__1,
-		"github.com/goplus/spx/v4.FloorMod": spx.FloorMod,
+		"github.com/goplus/spx/v4.XgoEqual":  ixgo2.HostPredicate(spx.Equal),
+		"github.com/goplus/spx/v4.Exit__0":   spx.Exit__0,
+		"github.com/goplus/spx/v4.Exit__1":   spx.Exit__1,
+		"github.com/goplus/spx/v4.FloorMod":  spx.FloorMod,
 		"github.com/goplus/spx/v4.XgoGetInputSessionStatus": ixgo2.HostFunc[func() (string, string, bool, bool, int64, bool, int64, int, string)](func(f ixgo2.CallFrame) {
 			r0 := spx.GetInputSessionStatus()
 			f.SetString(0, string(r0.Mode))
@@ -841,10 +830,7 @@ func Bindings() ixgo2.Bindings {
 		}),
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Contains": scratchcompat.Contains,
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Div":      scratchcompat.Div,
-		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual": ixgo2.HostFunc[func(any, any) bool](func(f ixgo2.CallFrame) {
-			r0 := scratchcompat.Equal(f.Any(0), f.Any(1))
-			f.SetBool(0, r0)
-		}),
+		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual": ixgo2.HostPredicate(scratchcompat.Equal),
 		"github.com/goplus/spx/v4/pkg/scratchcompat.FloorMod": scratchcompat.FloorMod,
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Iround": ixgo2.HostSpec{GoFunc: scratchcompat.Iround, Invoke: func(f ixgo2.CallFrame) {
 			r0 := scratchcompat.Iround(f.Float64(0))
@@ -1010,6 +996,14 @@ func ixgenCallback8(call ixgo2.HostCallback) func(a0 string, a1 any) {
 	}
 }
 
+func ixgenNative[T any](f ixgo2.CallFrame) {
+	v := f.Any(0)
+	if _, ok := v.(T); !ok {
+		v = ixgenHandle[T](v)
+	}
+	f.SetAny(0, v)
+}
+
 func ixgenCallback9(call ixgo2.HostCallback) func(a0 spx.Sprite) {
 	if call == nil {
 		return nil
@@ -1074,7 +1068,7 @@ func BindingContracts() map[string]string {
 		"github.com/goplus/spx/v4.XgoCameraYpos":                                "v1:adapter:f6eb4e417ef3d58b19c3c412dfa11e52bda99b2c91762dc6a3729e1b2ea499a0",
 		"github.com/goplus/spx/v4.XgoCameraZoom":                                "v1:adapter:f96738a993838a5d178ced1f822ae3a365ffa20e271dc06e2e91d924b18035b0",
 		"github.com/goplus/spx/v4.XgoCompare":                                   "v1:adapter:c53c3e9e2c7f3bec1d891211e17ada09899b7a3cbb3ab453bc3d65f46c7d45a0",
-		"github.com/goplus/spx/v4.XgoEqual":                                     "v1:adapter:d359e9415e4c5030867150c78a975ab2304a36eaab0cce3b70940bfe75ca5ad3",
+		"github.com/goplus/spx/v4.XgoEqual":                                     "v1:adapter:1cf141d29a5c1ce69d46cc84c2098a339ad61e470da2bc86308d0856c50227ef",
 		"github.com/goplus/spx/v4.XgoGameAnswer":                                "v1:adapter:d25d14454b5cbd1fdde6b03eba7fdf1f27149fdd95583bf9f19f813e3bb9ea6d",
 		"github.com/goplus/spx/v4.XgoGameAsk":                                   "v1:adapter:0dfb543b1bff5fe51284fc42e2fd4b13bf2236dd5855f18259a491da9d1ca811",
 		"github.com/goplus/spx/v4.XgoGameBackdropIndex":                         "v1:adapter:4cc1dda60e4125b0fe418a809579fc93d6821876beb1aad5adac3eeb5454d25c",
@@ -1166,18 +1160,18 @@ func BindingContracts() map[string]string {
 		"github.com/goplus/spx/v4.XgoIEventSinksOnTimer":                        "v1:adapter:7c05bc5ccad80e287e6ab20bd7d7a56cecbd3ec638a164aa183aa03e0c059a50",
 		"github.com/goplus/spx/v4.XgoKeyFromString":                             "v1:adapter:50a28042c4df61a1e18693b6e221cc3f06b9f82de87816bc824e902d7491e57b",
 		"github.com/goplus/spx/v4.XgoLaunch":                                    "v1:adapter:8e5c9a3c2029f8a3262420e34feaf558bce85c28e745682f88621b1137973dbc",
-		"github.com/goplus/spx/v4.XgoListAppend":                                "v1:adapter:41e893c6ba00c2797f3d5342ce32f932dfdf00474b98928860dfb8ecbb54449b",
-		"github.com/goplus/spx/v4.XgoListAt":                                    "v1:adapter:911a25a58bfa725d93d198db26c3c324832af7a112e1fa7144b348b254a6824d",
+		"github.com/goplus/spx/v4.XgoListAppend":                                "v1:adapter:2339678bd4a0a852e6b00aa0068a2ca8aebef585eca3617b4f4cb7a635961c3c",
+		"github.com/goplus/spx/v4.XgoListAt":                                    "v1:adapter:42d54afb34233941b0e4827535091f9e45d9a0073b7e120f462c23c255bfb243",
 		"github.com/goplus/spx/v4.XgoListClear":                                 "v1:adapter:5eea04bb77009d4376cd6c0f0c9129dfdabd8fb892be1314b2cc662bda03995d",
-		"github.com/goplus/spx/v4.XgoListContains":                              "v1:adapter:d59db870b3f277cfb715fdfbffddfd370bd6969966e2800d56b9495fe2791224",
-		"github.com/goplus/spx/v4.XgoListDelete":                                "v1:adapter:16e3375ac9cc863b3922a59a61b9b11367a11882af6a6c94359e50ae6e750f48",
-		"github.com/goplus/spx/v4.XgoListIndexOf":                               "v1:adapter:0351de5f05e6050fcc68fc7a126b41a77865331ff8158fb434612378f282e265",
+		"github.com/goplus/spx/v4.XgoListContains":                              "v1:adapter:b5eda6d48134a7370abea54a22673a059f0f455aa6e8bab741d491e7ebe78da0",
+		"github.com/goplus/spx/v4.XgoListDelete":                                "v1:adapter:28402b045000b6bf2b54e11f03fa9ff6a8c23317f669b68ace3ea52a8cab2364",
+		"github.com/goplus/spx/v4.XgoListIndexOf":                               "v1:adapter:5923b3aeae7f12d5acc9d2fc1b8956d372e90fff1dc48ab230021cac1ca105a1",
 		"github.com/goplus/spx/v4.XgoListInit":                                  "v1:adapter:8b3411ff2e38b1d519147e4e62efd74a33501a60475bcef7af0ae2ae8d92e3a4",
 		"github.com/goplus/spx/v4.XgoListInitFrom":                              "v1:adapter:e477ce21773db6626c5a23188219efaa3937268fa77abce04571bc48a874de19",
 		"github.com/goplus/spx/v4.XgoListInsert":                                "v1:adapter:fdecebc40b5afaa9a949a1e2fd1277b07bacfc4ff80df135a2c8cd03aa8fd903",
-		"github.com/goplus/spx/v4.XgoListLen":                                   "v1:adapter:052876e48afa73a1fe472ca067f655b11f01dc342e1f4783480d17ddb06f59b5",
+		"github.com/goplus/spx/v4.XgoListLen":                                   "v1:adapter:84137806f3edcd65f164761a49cf67cf4ea3cc4f8a85e2cd6ca5adf052e08c38",
 		"github.com/goplus/spx/v4.XgoListSet":                                   "v1:adapter:b6f3566e9a1e7719aa0e5a145e57bbe072bd5328311f44d6193446755f0c5385",
-		"github.com/goplus/spx/v4.XgoListString":                                "v1:adapter:3020df05686d5011dab4de6a966a325bbe2d9fc07d587669ae9cd0be4f093610",
+		"github.com/goplus/spx/v4.XgoListString":                                "v1:adapter:a2e391f3f36884fc3caa60b031a2ece3e4523e9000649e3565089af46b57e387",
 		"github.com/goplus/spx/v4.XgoLookup":                                    "v1:adapter:ad4debb281ba2068f4be254276b4de3b72227130ac1effe496b0f42b07d4ca6c",
 		"github.com/goplus/spx/v4.XgoMakeWork":                                  "v1:adapter:c0479fc1ac553a551664fddf0c62bb73b49b62bd229586965fb57c739874c5a9",
 		"github.com/goplus/spx/v4.XgoMonitorChangeSize":                         "v1:adapter:a40929e9519cf44669746d89f8a3ca6b6e7e74e2bf2dbde37c8b661c467fa0d7",
@@ -1392,7 +1386,7 @@ func BindingContracts() map[string]string {
 		"github.com/goplus/spx/v4.XgoValueEqual":                                "v1:adapter:11b665a12de274a44cc18206505eef12dffcc0cca25bd04966111030374e4a23",
 		"github.com/goplus/spx/v4.XgoValueFloat":                                "v1:adapter:e9f52243ad1084af4d4b85e71f81cbbff426e4759019bbc91fae025c80f14c48",
 		"github.com/goplus/spx/v4.XgoValueInt":                                  "v1:adapter:86910d81d1d6cab5f8060e102a07d044ab5f5486b4d9a2c6e5599b5efcac8a10",
-		"github.com/goplus/spx/v4.XgoValueList":                                 "v1:adapter:d50e2ada6244896cd5f7b890f5de26d33057af10a5e097a784e3ec5184afc90e",
+		"github.com/goplus/spx/v4.XgoValueList":                                 "v1:adapter:2eafe74c2e0103d799e01845b995d57e073015adc4e61cec5e60f545dd1d28d0",
 		"github.com/goplus/spx/v4.XgoValueRaw":                                  "v1:adapter:1666d3d653dbbcca6dbaa766d9cbdef96c0aa616d4412e081690d07443123a52",
 		"github.com/goplus/spx/v4.XgoValueString":                               "v1:adapter:1959d2b11dade650edb7e1794f7ae847755e275008c11f8ab2bcdc73b68edf95",
 		"github.com/goplus/spx/v4.XgoValueValue":                                "v1:adapter:aad16b5ab807707fa11039673b6c58f0452d4a92fdb44a5e2b49963f660d6af7",
@@ -1413,7 +1407,7 @@ func BindingContracts() map[string]string {
 		"github.com/goplus/spx/v4/pkg/scratchcompat.LimitPrecision":             "v1:adapter:a7e29e58cb9b327f34e40c83164fc88c9e8b82de9aff2a71ea0e6c7d99d12f02",
 		"github.com/goplus/spx/v4/pkg/scratchcompat.Quotient":                   "v1:adapter:bec35d5b990fb33575727dec620f1e733e29f871858e0efd3c3cbb9efc927319",
 		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoCompare":                 "v1:adapter:df526ecfb664d1f160095d297aa6f9c3fbe63a4bdc167bcbd07eb363f34fa014",
-		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual":                   "v1:adapter:f017ddcb955d6872154e7b16af7a5bb7e84858c430d3c3764996917974137add",
+		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoEqual":                   "v1:adapter:117a251ad5e03598900f5068bb383e4ff24227058321c5b758af1b8929cb1b5b",
 		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoKeyFromString":           "v1:adapter:548407aa2499f638c08371e7ea50812b8238fc335ef7c969b8c2c18249237e06",
 		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoListIndex":               "v1:adapter:3c191a63d9c2ae72b295a19c2848523c28cd96570dded88ae2ef713583e0c68d",
 		"github.com/goplus/spx/v4/pkg/scratchcompat.XgoNewList":                 "v1:adapter:099fac35c8b7024617d0adf8bd07c3a4f86872db3251dc028cee39a5b3b0c455",

@@ -43,7 +43,7 @@ PATH="$PWD/bin:$PATH" spx run --mode builder --path ./tutorial/02-Dragon -o "$si
 
 预览和发布各用一个 `ispx.wasm`。预览版内含编译器和运行时，能直接编译脚本。发布版由本机编译器生成 `program.ixb`，浏览器中的 `ispx.wasm` 只负责加载和运行字节码。[Web 宿主](../../cmd/ispx/web/game.js) 另行加载 Godot 的 `engine.wasm`。
 
-本次升级把镜像格式从 `IXG2` 更新为 `IXG6`。旧项目应从源码重新发布，同时替换 `program.ixb` 和配套的 Wasm 文件。每次发布选用独立输出目录。
+当前镜像格式为 `IXG7`。旧项目应从源码重新发布，同时替换 `program.ixb` 和配套的 Wasm 文件。每次发布选用独立输出目录。
 
 ```sh
 ./tools/ixgo2/build.sh --publish ./tutorial/01-Weather ./out/weather
@@ -118,7 +118,7 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `ispx.Registration` 是 `func(ixgo2.Bindings)` 的别名。使用 `compiler.WithHost` 可以定制底层 XGo 宿主。选项按传入顺序生效。
 
-需要包声明和隐式导入时，用 `ixgo2gen -extension -runtime` 生成扩展。假设生成的包名为 `ext`，下例在舞台和精灵脚本中引入 `extra`。普通 XGo 源文件仍需显式导入。
+需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。假设生成的包名为 `ext`，下例在舞台和精灵脚本中引入 `extra`。普通 XGo 源文件仍需显式导入。
 
 ```go
 opt := compiler.WithCheckedExtension(ext.RegisterChecked, "extra", ext.PackagePath)
@@ -138,7 +138,7 @@ program, err := compiler.Open(dir, opt)
 ```sh
 export SAND_ROOT="$HOME/Downloads/sand"
 GOMAXPROCS=1 GOOS=js GOARCH=wasm go test -tags ixgo2_noreflect -count=1 \
-  -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" \
+  -exec="bash \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" \
   -run '^TestSandTick$' ./pkg/ispx/compiler
 ```
 
@@ -169,7 +169,7 @@ m.setXYpos 10, 20
 m.show
 ```
 
-脚本与原生项目共用[泛型查询入口](../../widget_lookup.go)。生成的绑定调用 SPX 的 `GetWidget`，按名称查找原生控件。在同一个脚本实例里，重复查询同一控件返回同一个 `*Monitor`。查找区分大小写，控件缺失或类型不符时沿用 SPX 的错误信息。
+脚本与原生项目共用[泛型查询入口](../../scene_objects.go)。生成的绑定调用 SPX 的 `GetWidget`，按名称查找原生控件。在同一个脚本实例里，重复查询同一控件返回同一个 `*Monitor`。查找区分大小写，控件缺失或类型不符时沿用 SPX 的错误信息。
 
 ## 宿主边界
 
@@ -216,12 +216,13 @@ ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用�
 
 [List](../../internal/core/scratch/list.go) 通过 `NewList` 和 `InitFrom` 生成复制逻辑。新增列表方法时，生成器会判断是否需要写回列表本身。例如，`Append` 改变切片长度，需要写回。`Set` 只更新已有元素，直接修改底层数组即可。[Value](../../internal/core/scratch/wrapped_value.go) 的构造、取值和赋值逻辑符合单层解包规则，生成器会自动复用脚本存储。
 
-日常开发只需写普通 Go 代码。[控件查询](../../widget_lookup.go) 的泛型函数和 Scratch 兼容层的[背景](../scratchcompat/backdrop.go)、[造型](../scratchcompat/costume.go)、[声音](../scratchcompat/sound.go)接口函数由生成器自动选入脚本包。把这类函数和它们的接口、私有辅助函数放在同一个文件即可。若文件包含包级变量、`init()`、普通宿主 API，或依赖其他文件的私有实现或无法绑定的调用，生成器会打印 `skip source` 和原因。此时先检查文件依赖和生成结果。
+Scratch 兼容层的[背景](../scratchcompat/backdrop.go)、[造型](../scratchcompat/costume.go)、[声音](../scratchcompat/sound.go)接口函数由生成器自动选入脚本包。把这类函数和它们的接口、私有辅助函数放在同一个文件即可。若文件包含包级变量、`init()`、普通宿主 API，或依赖其他文件的私有实现或无法绑定的调用，生成器会打印 `skip source` 和原因。此时先检查文件依赖和生成结果。
 
 宿主维护者在 [generate.go](generate.go) 集中管理脚本可见范围。`go generate` 通过 `GOFILE` 告诉生成器从这个文件读取规则。业务 Go 文件无需添加 `//ixgo:*` 注解。目标包、文件、函数或参数改名后需要同步更新。
 
 - `//ixgo:package` 用完整的 Go 导入路径开放 [Scratch 兼容包](../scratchcompat)。
-- `//ixgo:source` 让 [runtime_loops.go](../../runtime_loops.go) 的循环和 `Procedure` 在脚本协程中执行。
+- `//ixgo:source runtime_loops.go` 让[循环和过程](../../runtime_loops.go)在脚本协程中执行。
+- `//ixgo:source XGot_Game_XGox_GetWidget` 只选取 [scene_objects.go](../../scene_objects.go) 中的泛型查询函数。同文件中的其他函数继续由原生宿主执行。
 - `//ixgo:exclude` 让调试、录制和回放控制函数只供宿主调用。
 - `//ixgo:forward` 让[广播](../../game_events.go)和[克隆](../../sprite_clone.go)的回调收到原始脚本对象。
 

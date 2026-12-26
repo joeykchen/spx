@@ -214,7 +214,7 @@ func comparisonNumbers(v1, v2 any) (float64, float64, bool) {
 
 func comparisonNumber(value any) (float64, bool) {
 	if text, ok := value.(string); ok {
-		return ParseNumber(text)
+		return parseNumber(text)
 	}
 	return toFloat64(value)
 }

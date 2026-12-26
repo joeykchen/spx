@@ -8,14 +8,14 @@ import (
 
 func TestShortDecimalAndFallback(t *testing.T) {
 	for _, text := range []string{"0", "00", "0123", "999999999999999", "9007199254740993", "-0", "1e3", "0.1", "10.", "+3"} {
-		got, ok := ParseNumber(text)
+		got, ok := parseNumber(text)
 		want, err := strconv.ParseFloat(text, 64)
 		if !ok || err != nil || math.Float64bits(got) != math.Float64bits(want) {
-			t.Fatalf("ParseNumber(%q) = %v, want %v", text, got, want)
+			t.Fatalf("parseNumber(%q) = %v, want %v", text, got, want)
 		}
 	}
 	for _, text := range []string{"", "1x", "1_0", "2 4"} {
-		if _, ok := ParseNumber(text); ok {
+		if _, ok := parseNumber(text); ok {
 			t.Fatalf("unexpected numeric %q", text)
 		}
 	}

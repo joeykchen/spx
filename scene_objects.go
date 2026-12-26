@@ -61,6 +61,15 @@ func GetWidget(sg ShapeGetter, name WidgetName) Widget {
 	panic("GetWidget: widget not found - " + name)
 }
 
+// XGot_Game_XGox_GetWidget implements typed widget lookup for XGo.
+func XGot_Game_XGox_GetWidget[T any](sg ShapeGetter, name WidgetName) *T {
+	widget, ok := GetWidget(sg, name).(any).(*T)
+	if !ok {
+		panic("GetWidget: type mismatch - " + name)
+	}
+	return widget
+}
+
 // Target.
 // GetTarget returns the implementation of the first active, non-cloned sprite
 // with the specified name. It returns nil if no matching sprite exists.

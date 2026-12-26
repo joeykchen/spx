@@ -8,6 +8,9 @@ package ispx
 // The VM runs loop and procedure bodies on the script coroutine.
 //ixgo:source runtime_loops.go
 
+// The generic lookup stays beside the native widget functions.
+//ixgo:source XGot_Game_XGox_GetWidget
+
 // Only the host controls debugging, input recording and replay.
 //ixgo:exclude SetDebug
 //ixgo:exclude PrepareInputRecording FinishInputRecording FinishInputRecordingJSON
@@ -17,4 +20,4 @@ package ispx
 //ixgo:forward Game.Broadcast__1.data Game.BroadcastAndWait__1.data
 //ixgo:forward SpriteImpl.Clone__1.data SpriteImpl.CloneWith.__xgo_optional_data
 
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host -runtime -xgolib -o internal/hostgen -classpkg classes -classhooks SPX
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host -runtime -xgolib -o internal/hostgen -classpkg classes -classhooks SPX
