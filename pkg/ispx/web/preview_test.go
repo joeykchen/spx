@@ -34,7 +34,8 @@ func waitForStart(t *testing.T, run func() (int, error), started <-chan struct{}
 
 func TestPreviewRebuild(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
-	calls := 0
+	var stale ixgo2.HostCallback
+	var calls, instances int
 	s := &session{
 		requestExit: func(code int64) {
 			if code != 0 {
@@ -44,9 +45,10 @@ func TestPreviewRebuild(t *testing.T) {
 		},
 		load: compiler.New(waitBinding(started, release), compiler.WithBindings(func(b ixgo2.Bindings) {
 			b["advance"] = func() { calls++ }
+			b["save"] = ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame) { stale = f.Callback(0) })
 		})).Compile,
 	}
-	if err := s.build(map[string][]byte{"main.xgo": []byte("wait()")}); err != nil {
+	if err := s.build(map[string][]byte{"main.xgo": []byte("save(func(){advance()}); wait()")}); err != nil {
 		t.Fatal(err)
 	}
 	finished := waitForStart(t, s.run, started)
@@ -60,6 +62,13 @@ func TestPreviewRebuild(t *testing.T) {
 		}
 	}
 	rebuild()
+	if stale == nil {
+		t.Fatal("callback was not registered")
+	}
+	stale()
+	if calls != 0 {
+		t.Fatal("retained callback still runs after rebuild")
+	}
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +85,14 @@ func TestPreviewRebuild(t *testing.T) {
 	if got, err := io.ReadAll(data); err != nil || string(got) != "{}" {
 		t.Fatalf("assets %q: %v", got, err)
 	}
+	s.program.OnInstance = func(*ixgo2.Instance) { instances++ }
 	for i := 0; i < 2; i++ {
 		if code, err := s.run(); code != 0 || err != nil {
 			t.Fatalf("run %d: %d, %v", i, code, err)
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("edited runs: %d", calls)
+	if calls != 2 || instances != 2 {
+		t.Fatalf("edited runs: %d calls, %d instance hooks", calls, instances)
 	}
 	reject := func(files map[string][]byte, want string) {
 		t.Helper()
@@ -181,40 +191,6 @@ func TestRuntimeRebuild(t *testing.T) {
 		}
 		if _, err := Run(); err == nil {
 			t.Fatal("restarted stale program")
-		}
-	}
-}
-
-func TestPreviewRetainedCallback(t *testing.T) {
-	var event ixgo2.HostCallback
-	var calls, instances int
-	p, err := compiler.Compile(map[string][]byte{
-		"main.xgo": []byte("save(func(){advance()})"),
-	}, compiler.WithBindings(func(b ixgo2.Bindings) {
-		b["save"] = ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame) { event = f.Callback(0) })
-		b["advance"] = func() { calls++ }
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.OnInstance = func(*ixgo2.Instance) { instances++ }
-	s := session{program: p}
-	for i, run := range []func() (int, error){s.run, s.run, p.RunMain} {
-		event = nil
-		if code, err := run(); code != 0 || err != nil {
-			t.Fatalf("run %d: %d, %v", i, code, err)
-		}
-		if event == nil || instances != i+1 {
-			t.Fatalf("run %d: callback registered %t, instances %d", i, event != nil, instances)
-		}
-		event()
-		want := 0
-		if i == 2 {
-			// Native main can return before the event loop starts.
-			want = 1
-		}
-		if calls != want {
-			t.Fatalf("run %d: callback executed %d times, want %d", i, calls, want)
 		}
 	}
 }
