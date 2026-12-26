@@ -103,16 +103,10 @@ var bytecodeHost = sync.OnceValues(func() (ixgo2.Bindings, ixgo2.LoadOptions) {
 	return b, ixgo2.LoadOptions{ScopedExits: project.ScopedExits(b)}
 })
 
-// Open reads the published program.ixb without opening source files.
+// Open checks the release sidecar and assets when present. Older projects
+// containing just program.ixb still load without opening any source files.
 func Open(dir fs.FS, register ...Registration) (*Program, error) {
-	if dir == nil {
-		return nil, fs.ErrInvalid
-	}
-	data, err := fs.ReadFile(dir, "program.ixb")
-	if err != nil {
-		return nil, err
-	}
-	return LoadBytecode(data, register...)
+	return (ReleaseHost{Registrations: register}).open(dir, true)
 }
 
 // LoadBytecode links a trusted precompiled project. Registrations

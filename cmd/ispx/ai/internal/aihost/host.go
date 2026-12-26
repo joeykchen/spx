@@ -7,5 +7,5 @@ import (
 )
 
 func Host() ispx.ReleaseHost {
-	return ispx.ReleaseHost{Name: "spx-ai", Extension: bindings.PackagePath, Register: bindings.RegisterBindings, Contracts: bindings.BindingContracts}
+	return ispx.ReleaseHost{Name: "spx-ai", Extension: bindings.PackagePath, Registrations: []ispx.Registration{bindings.RegisterBindings}, Contracts: bindings.BindingContracts}
 }

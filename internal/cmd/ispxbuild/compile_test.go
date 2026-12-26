@@ -29,7 +29,7 @@ func TestBuildPlan(t *testing.T) {
 		bind(b)
 	}
 	for i, path := range []string{"", plan} {
-		if err := (outputs{image: out, plan: path}).build(dir, ispx.ReleaseHost{Name: "test", Register: register}, compiler.WithBindings(bind)); err != nil {
+		if err := (outputs{image: out, plan: path}).build(dir, ispx.ReleaseHost{Name: "test", Registrations: []ispx.Registration{register}}, compiler.WithBindings(bind)); err != nil {
 			t.Fatal(err)
 		}
 		if links != i {

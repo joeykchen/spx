@@ -33,12 +33,12 @@ func TestReleasePreflight(t *testing.T) {
 	var calls []int
 	host := ispx.ReleaseHost{
 		Name: "test", Extension: "test/plugin",
-		Register:  func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } },
-		Contracts: func() map[string]string { return map[string]string{"report": version} },
+		Registrations: []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }},
+		Contracts:     func() map[string]string { return map[string]string{"report": version} },
 	}
 	publish := func() ispx.Release {
 		t.Helper()
-		if err := out.build(dir, host, compiler.WithBindings(host.Register)); err != nil {
+		if err := out.build(dir, host, compiler.WithBindings(host.Registrations[0])); err != nil {
 			t.Fatal(err)
 		}
 		var m ispx.Release
@@ -63,6 +63,9 @@ func TestReleasePreflight(t *testing.T) {
 		}
 	}
 	reject(ispx.ReleaseHost{}, "host")
+	if _, err := ispx.Open(root); err == nil {
+		t.Fatal("default desktop loader skipped release verification")
+	}
 	version = "unwrap"
 	reject(host, "report")
 	version = "forward"
@@ -86,7 +89,7 @@ func TestReleasePreflight(t *testing.T) {
 	for _, conflict := range []string{"main.xgo", "assets/frame.bin", "plan.json", "program.ixb"} {
 		bad := out
 		bad.manifest = filepath.Join(dir, conflict)
-		if err := bad.build(dir, host, compiler.WithBindings(host.Register)); err == nil {
+		if err := bad.build(dir, host, compiler.WithBindings(host.Registrations[0])); err == nil {
 			t.Fatalf("overwrote %q", conflict)
 		}
 	}

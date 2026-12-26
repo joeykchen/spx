@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"cmp"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,18 +33,14 @@ type Release struct {
 // ReleaseHost pairs runtime bindings and generated adapter revisions.
 // The zero value selects the base SPX host.
 type ReleaseHost struct {
-	Name      string
-	Extension string
-	Register  Registration
-	Contracts func() map[string]string
+	Name          string
+	Extension     string
+	Registrations []Registration
+	Contracts     func() map[string]string
 }
 
 func (h ReleaseHost) publication(entries []string) (*Program, ixgo2.PublicationHost, error) {
-	var regs []Registration
-	if h.Register != nil {
-		regs = append(regs, h.Register)
-	}
-	p, host, err := linkHost(regs)
+	p, host, err := linkHost(h.Registrations)
 	if err != nil {
 		return nil, host, err
 	}
@@ -67,21 +65,30 @@ func (h ReleaseHost) Inspect(data []byte, entries []string) (*ixgo2.Program, ixg
 // Load checks the sidecar and links without executing init. The Web runner
 // verifies assets in JavaScript before handing the image to Wasm.
 func (h ReleaseHost) Load(data, sidecar []byte) (*Program, error) {
+	return h.load(data, sidecar, nil)
+}
+
+func (h ReleaseHost) load(data, sidecar []byte, dir fs.FS) (*Program, error) {
 	var m Release
 	if err := json.Unmarshal(sidecar, &m); err != nil {
 		return nil, fmt.Errorf("program.ixb.json: %w", err)
 	}
-	if h.Name == "" {
-		h.Name = "spx"
+	if err := m.validate(h); err != nil {
+		return nil, err
 	}
-	if m.Host != h.Name {
-		return nil, fmt.Errorf("ispx: release requires host %q, got %q", m.Host, h.Name)
-	}
-	if h.Extension != "" && m.Extensions[h.Extension] == "" || h.Extension == "" && len(m.Extensions) > 0 {
-		return nil, errors.New("ispx: incompatible release extensions")
-	}
-	if len(m.SourceSHA256) != 64 || len(m.APISHA256) != 64 || m.Assets == nil || m.Tools["ixgo2"] == "" || m.Tools["ixgo2gen"] == "" {
-		return nil, errors.New("ispx: incomplete release metadata")
+	if dir != nil {
+		assets, err := AssetDigests(dir)
+		if err != nil {
+			return nil, err
+		}
+		for name, hash := range m.Assets {
+			if assets[name] != hash {
+				return nil, fmt.Errorf("ispx: missing or changed asset %q", name)
+			}
+		}
+		if len(assets) != len(m.Assets) {
+			return nil, errors.New("ispx: unexpected release assets")
+		}
 	}
 	p, host, err := h.publication(m.Image.Entries)
 	if err != nil {
@@ -99,8 +106,43 @@ func (h ReleaseHost) Load(data, sidecar []byte) (*Program, error) {
 	return p, nil
 }
 
+func validDigest(s string) bool {
+	if len(s) != 2*sha256.Size {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func (m Release) validate(h ReleaseHost) error {
+	if name := cmp.Or(h.Name, "spx"); name != m.Host {
+		return fmt.Errorf("ispx: release requires host %q, got %q", m.Host, name)
+	}
+	if h.Extension == "" && len(m.Extensions) != 0 || h.Extension != "" && (len(m.Extensions) != 1 || m.Extensions[h.Extension] == "") {
+		return errors.New("ispx: incompatible release extensions")
+	}
+	if !validDigest(m.SourceSHA256) || !validDigest(m.APISHA256) || m.Assets == nil || m.Extensions == nil || m.Tags == nil {
+		return errors.New("ispx: incomplete release metadata")
+	}
+	for _, tool := range []string{"go", "xgo", "ixgo2", "ixgo2gen", "engine", "spx"} {
+		if m.Tools[tool] == "" {
+			return fmt.Errorf("ispx: missing release version for %s", tool)
+		}
+	}
+	for name, digest := range m.Assets {
+		if !strings.HasPrefix(name, "assets/") || !fs.ValidPath(name) || !validDigest(digest) {
+			return fmt.Errorf("ispx: invalid asset %q", name)
+		}
+	}
+	return nil
+}
+
 // Open verifies both the program and its resource set before returning a program.
 func (h ReleaseHost) Open(dir fs.FS) (*Program, error) {
+	return h.open(dir, false)
+}
+
+func (h ReleaseHost) open(dir fs.FS, allowLegacy bool) (*Program, error) {
 	if dir == nil {
 		return nil, fs.ErrInvalid
 	}
@@ -109,25 +151,13 @@ func (h ReleaseHost) Open(dir fs.FS) (*Program, error) {
 		return nil, err
 	}
 	sidecar, err := fs.ReadFile(dir, "program.ixb.json")
+	if allowLegacy && errors.Is(err, fs.ErrNotExist) {
+		return LoadBytecode(data, h.Registrations...)
+	}
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.Load(data, sidecar)
-	if err != nil {
-		return nil, err
-	}
-	var m Release
-	if err := json.Unmarshal(sidecar, &m); err != nil {
-		return nil, err
-	}
-	assets, err := AssetDigests(dir)
-	if err != nil {
-		return nil, err
-	}
-	if !maps.Equal(m.Assets, assets) {
-		return nil, errors.New("ispx: release assets changed")
-	}
-	return p, nil
+	return h.load(data, sidecar, dir)
 }
 
 // AssetDigests inventories the visible regular files staged by the Web runner.

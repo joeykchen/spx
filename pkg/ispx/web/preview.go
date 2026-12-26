@@ -36,15 +36,7 @@ type Loader func(files map[string][]byte) (*ispx.Program, error)
 
 // Bytecode loads program.ixb with the supplied host bindings.
 func Bytecode(register ...ispx.Registration) Loader {
-	register = slices.Clone(register)
-	return func(files map[string][]byte) (*ispx.Program, error) {
-		data, ok := files["program.ixb"]
-		if !ok {
-			return nil, errors.New("ispx: project requires program.ixb")
-		}
-		delete(files, "program.ixb")
-		return ispx.LoadBytecode(data, register...)
-	}
+	return Published(ispx.ReleaseHost{Registrations: register})
 }
 
 // Init installs the Web bridge once. Pass compiler.New().Compile to edit
@@ -175,23 +167,24 @@ var releaseSHA256 string
 // Published checks a release before running the game. A generic build can
 // still accept the legacy image-only input.
 func Published(host ispx.ReleaseHost) Loader {
+	host.Registrations = slices.Clone(host.Registrations)
 	return func(files map[string][]byte) (*ispx.Program, error) {
+		data, ok := files["program.ixb"]
+		if !ok {
+			return nil, errors.New("ispx: project requires program.ixb")
+		}
+		delete(files, "program.ixb")
 		sidecar, ok := files["program.ixb.json"]
 		if !ok {
 			if releaseSHA256 != "" {
 				return nil, errors.New("ispx: release requires program.ixb.json")
 			}
-			if host.Register != nil {
-				return Bytecode(host.Register)(files)
-			}
-			return Bytecode()(files)
+			return ispx.LoadBytecode(data, host.Registrations...)
 		}
+		delete(files, "program.ixb.json")
 		if releaseSHA256 != "" && fmt.Sprintf("%x", sha256.Sum256(sidecar)) != releaseSHA256 {
 			return nil, errors.New("ispx: program.ixb.json does not match this Wasm build")
 		}
-		data := files["program.ixb"]
-		delete(files, "program.ixb")
-		delete(files, "program.ixb.json")
 		return host.Load(data, sidecar)
 	}
 }

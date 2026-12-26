@@ -66,13 +66,17 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 			if err != nil {
 				return err
 			}
-			m.Tools = map[string]string{"go": runtime.Version(), "ixgo2": moduleVersion("github.com/joeykchen/ixgo2"), "xgo": moduleVersion("github.com/goplus/xgo"), "engine": release.DefaultRuntimeLock().RuntimeVersion}
+			meta := release.DefaultReleaseMeta()
+			m.Tools = map[string]string{"spx": meta.SPXVersion, "go": runtime.Version(), "ixgo2": moduleVersion("github.com/joeykchen/ixgo2"), "xgo": moduleVersion("github.com/goplus/xgo"), "engine": meta.Runtime.Version}
 			m.Tools["ixgo2gen"] = m.Tools["ixgo2"]
 			m.Extensions = map[string]string{}
 			if host.Extension != "" {
 				m.Extensions[host.Extension] = moduleVersion(host.Extension)
 			}
-			m.Tags = strings.FieldsFunc(o.tags, func(r rune) bool { return r == ',' })
+			m.Tags = []string{}
+			if o.tags != "" {
+				m.Tags = strings.Split(o.tags, ",")
+			}
 		}
 		if o.plan != "" {
 			if err := fsys.WritePlan(o.plan, o.image, linked, m.Host); err != nil {

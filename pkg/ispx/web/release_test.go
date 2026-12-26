@@ -29,7 +29,7 @@ func TestPublished(t *testing.T) {
 		t.Fatal("missing adapter contract")
 	}
 	hash := strings.Repeat("0", 64)
-	m := ispx.Release{Host: "spx", Image: image, APISHA256: hash, SourceSHA256: hash, Assets: map[string]string{}, Extensions: map[string]string{}, Tags: []string{"ixgo2_noreflect"}, Tools: map[string]string{"ixgo2": "v1", "ixgo2gen": "v1", "xgo": "v1", "go": "v1", "engine": "v1"}}
+	m := ispx.Release{Host: "spx", Image: image, APISHA256: hash, SourceSHA256: hash, Assets: map[string]string{}, Extensions: map[string]string{}, Tags: []string{"ixgo2_noreflect"}, Tools: map[string]string{"ixgo2": "v1", "ixgo2gen": "v1", "xgo": "v1", "go": "v1", "engine": "v1", "spx": "v1"}}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
