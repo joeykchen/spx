@@ -170,11 +170,13 @@ ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用�
 
 新增常规函数、舞台方法或精灵接口方法后，运行 `make generate-runtime`。生成器读取 [gox.mod](../../gox.mod) 和原生 `XGot_Game_Main(Gamer, ...Sprite)`，自动生成类、入口、字段、事件和对象绑定。无需维护 JSON 清单。
 
+排查未导出的函数或方法时，可在 [生成命令](generate.go) 中加上 `-check -report-skipped`。生成器会把自动发现时跳过的符号、位置和类型原因写到标准错误，保留现有生成物。
+
 新增根包顶级函数时，[TestScriptExports](compiler/bindings_test.go) 会检查脚本能否访问它。确认开放的函数加入测试中的审核名单。仅供宿主使用的函数在生成配置中排除，重新生成后运行 `go test ./pkg/ispx/compiler -run TestScriptExports`。
 
 [生成命令](generate.go) 中的 `-xgolib` 复用 ixgo2 的 `stdlib/xgolib`，包括字符串、数值转换和字符串切片方法，例如 `"2.5".float` 和 `words.capitalize`。生成器把库的类型写入 `api.zip`，编译与重载字节码使用同一套绑定。
 
-`ixgo2gen` 默认使用 `js/wasm` 目标。两个输出目录都相对 `pkg/ispx` 解析。
+两个输出目录都相对 `pkg/ispx` 解析。
 
 - `-o internal/hostgen -runtime` 生成[源码宿主](internal/hostgen/bindings_gen.go)、`api.zip` 和独立的[运行时绑定](internal/hostgen/runtime/bindings_gen.go)。源码宿主复用运行时适配器，编译器和类型归档只随源码入口引入。
 - `-classpkg classes -classhooks SPX` 生成[动态类](classes/classes_gen.go)及引擎所需的字段、克隆和分组方法。宿主可以直接引用 `classes.Game` 和 `classes.Sprite`。
