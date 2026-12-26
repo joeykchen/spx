@@ -25,9 +25,9 @@ import (
 	"unicode"
 )
 
-// ParseNumber parses nonblank JavaScript numeric strings. Blank and invalid
+// parseNumber parses nonblank JavaScript numeric strings. Blank and invalid
 // text return (0, false), so arithmetic callers can still use the zero value.
-func ParseNumber(value string) (float64, bool) {
+func parseNumber(value string) (float64, bool) {
 	// Short decimal literals occur on every iteration of many Scratch loops.
 	// At most 15 digits fit exactly in a JavaScript number. Keep all other
 	// forms (including signs and whitespace) on the full parser below.

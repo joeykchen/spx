@@ -20,7 +20,7 @@ covered_web_test() {
   shift
   goroot="$(go env GOROOT)"
   # Go parses -exec as a command line, so preserve quotes around the path.
-  GOOS=js GOARCH=wasm covered_test "$profile" "-exec=\"$goroot/lib/wasm/go_js_wasm_exec\"" "$@"
+  GOOS=js GOARCH=wasm covered_test "$profile" "-exec=bash \"$goroot/lib/wasm/go_js_wasm_exec\"" "$@"
 }
 
 require_native_platform() {

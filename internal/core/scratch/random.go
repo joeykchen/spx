@@ -53,7 +53,7 @@ func randomNumber(value any) (float64, bool) {
 	case nil:
 		return 0, false
 	case string:
-		number, _ := ParseNumber(value)
+		number, _ := parseNumber(value)
 		return number, !strings.ContainsRune(value, '.')
 	}
 	number, ok := toFloat64(value)

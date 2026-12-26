@@ -34,7 +34,7 @@ func ListIndex(value any) int {
 		case "random", "any":
 			return ListRandom
 		}
-		n, _ = ParseNumber(s)
+		n, _ = parseNumber(s)
 	} else {
 		n, _ = toFloat64(value)
 	}
