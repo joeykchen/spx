@@ -28,11 +28,8 @@ func mockTransport(t *testing.T, args map[string]any) *testTransport {
 }
 
 func TestDuplicateExtension(t *testing.T) {
-	h := compiler.NewHost()
-	if err := Extension()(&h); err != nil {
-		t.Fatal(err)
-	}
-	if err := Extension()(&h); err == nil || !strings.Contains(err.Error(), PackagePath) {
+	_, err := compiler.Compile(map[string][]byte{"main.spx": nil}, Extension(), Extension())
+	if err == nil || !strings.Contains(err.Error(), PackagePath) || !strings.Contains(err.Error(), "already registered") {
 		t.Fatalf("duplicate AI registration: %v", err)
 	}
 }
