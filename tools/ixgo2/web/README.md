@@ -15,12 +15,12 @@ node run.cjs ./site 30 stress >stress.json 2>stress.log
 
 site 必须为空或不存在。prepare.cjs 将 SPX 仓库中的 cmd/ispx/web/runner.html、game.js 及其依赖原样复制。site/project 包含可读的项目源码和资源，限本地使用。将项目路径替换为单个减号可生成不带项目的通用预览站。只在可信的本地项目上运行，Node 的 vm 上下文用于补足 DOM 接口。
 
-验证[发布版](../../../pkg/ispx/README.md#向嵌入方交付预编译项目)时，用同一次发布的 `ispx.wasm` 和 `program.ixb`，将镜像与原项目的 `assets` 目录放在一起。准备出的站点可以运行和重启项目，源码编辑和切换项目仅在通用预览站开放。以下命令在 SPX 仓库根目录运行。
+验证[发布版](../../../pkg/ispx/README.md#向嵌入方交付预编译项目)时，用同一次发布的 `ispx.wasm` 、`program.ixb` 和 `program.ixb.json`，将镜像、清单与原项目的 `assets` 目录放在一起。准备出的站点可以运行和重启项目，源码编辑和切换项目仅在通用预览站开放。以下命令在 SPX 仓库根目录运行。
 
 ```sh
 work=$(mktemp -d)
 mkdir "$work/project"
-cp -R tutorial/01-Weather/assets out/weather/program.ixb "$work/project/"
+cp -R tutorial/01-Weather/assets out/weather/program.ixb out/weather/program.ixb.json "$work/project/"
 node tools/ixgo2/web/prepare.cjs out/weather/ispx.wasm "$work/project" "$work/site"
 node tools/ixgo2/web/run.cjs "$work/site" 2 start
 ```

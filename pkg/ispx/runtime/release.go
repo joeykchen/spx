@@ -33,9 +33,9 @@ type Release struct {
 // ReleaseHost pairs runtime bindings and generated adapter revisions.
 // The zero value selects the base SPX host.
 type ReleaseHost struct {
+	Name string
 	// Extensions lists module paths. Registrations and Contracts supply
 	// their runtime adapters and revisions without importing source tooling.
-	Name          string
 	Extensions    []string
 	Registrations []Registration
 	Contracts     func() map[string]string

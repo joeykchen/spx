@@ -1,8 +1,8 @@
 # Web interpreter development
 
 Each host has three commands. The preview compiles edits in the browser.
-For publishing, the offline compiler writes `program.ixb` on the build machine.
-The browser runtime loads that file without linking the compiler.
+For publishing, the offline compiler writes `program.ixb` and a release sidecar on the build machine.
+The browser runtime checks the pair without linking the compiler.
 
 | Host | Web preview (`.`) | Offline compiler (`./compiler`) | Web runtime (`./runtime`) |
 | --- | --- | --- | --- |
@@ -50,8 +50,8 @@ err := web.InitBuilder(compiler.New(opt).Compile)
 ```
 
 ```go
-// Precompiled host with aibindings imported from internal/ispxai/runtime
-err := web.InitBuilder(web.Bytecode(aibindings.RegisterBindings))
+// Precompiled host with the same profile as the publisher
+err := web.InitBuilder(web.Published(aihost.Host()))
 ```
 
 A custom Builder module can own its generated package and transport
@@ -93,7 +93,17 @@ From the repository root, `make generate` generates bindings and runtime files, 
 
 For a precompiled project, run `./tools/ixgo2/build.sh --publish [--ai] PROJECT OUTPUT_DIR`
 from the SPX root. The script runs `./compiler`, then builds `./runtime` with the
-bindings needed by that project. The host passes the image and assets to `ispx_build`.
+bindings needed by that project. Ship `program.ixb`, the exact bytes of
+`program.ixb.json`, and the original `assets/` tree together. Each specialized
+Wasm checks the sidecar digest embedded at link time before loading the image.
+The shared runner checks asset digests with Web Crypto over HTTPS or localhost.
+An embedder calling `ispx_build` directly must verify external assets separately
+and pass both release files and JSON resources to Wasm.
+
+For a shared runtime, add `-manifest /tmp/program.ixb.json` and optionally
+`-runtime-tags ixgo2_noreflect` to either compiler command below. The compiler
+prints the digest of the sidecar. Use `-plan` in the same invocation to share
+the final link. Generic runtimes retain support for image-only projects.
 
 To produce only the bytecode, run one of these commands from the SPX root.
 
@@ -104,7 +114,7 @@ go -C cmd/ispx/ai run ./compiler -o /tmp/program-ai.ixb "$PWD/tutorial/01-Weathe
 
 Add `-plan` to inspect the published image with the matching host bindings.
 Both compilers reload the bytecode without executing initializers or scripts.
-The report records the build machine's target and the host profile (`spx` or
+The report records the script target and the host profile (`spx` or
 `spx-ai`). It describes static choices and contains no runtime measurements.
 
 ```sh

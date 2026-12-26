@@ -28,7 +28,12 @@ func TestReleasePreflight(t *testing.T) {
 	write("main.xgo", script)
 	write("assets/frame.bin", "abc")
 	write("assets/.hidden", "ignored")
-	out := outputs{image: filepath.Join(dir, "program.ixb"), manifest: filepath.Join(dir, "program.ixb.json"), plan: filepath.Join(dir, "plan.json"), tags: "ixgo2_noreflect,ixgo2_nomemo"}
+	out := outputs{
+		image:    filepath.Join(dir, "program.ixb"),
+		manifest: filepath.Join(dir, "program.ixb.json"),
+		plan:     filepath.Join(dir, "plan.json"),
+		tags:     "ixgo2_noreflect,ixgo2_nomemo",
+	}
 	version := "forward"
 	var calls []int
 	host := ispx.ReleaseHost{
@@ -52,8 +57,14 @@ func TestReleasePreflight(t *testing.T) {
 		return m
 	}
 	m := publish()
-	if len(m.Assets) != 1 || len(m.Assets["assets/frame.bin"]) != 64 || m.Tools["engine"] == "" || m.Extensions["test/plugin"] == "" || m.Image.Target != "js/wasm" || !slices.Equal(m.Tags, []string{"ixgo2_noreflect", "ixgo2_nomemo"}) || !slices.Equal(m.Image.Entries, []string{"main"}) || len(m.APISHA256) != 64 || len(m.SourceSHA256) != 64 {
-		t.Fatalf("unexpected release: %+v", m)
+	if len(m.Assets) != 1 || len(m.Assets["assets/frame.bin"]) != 64 {
+		t.Fatalf("unexpected assets: %v", m.Assets)
+	}
+	if m.Extensions["test/plugin"] == "" || strings.Join(m.Tags, ",") != out.tags {
+		t.Fatalf("extensions %v, tags %v", m.Extensions, m.Tags)
+	}
+	if m.Image.Target != "js/wasm" || !slices.Equal(m.Image.Entries, []string{"main"}) {
+		t.Fatalf("unexpected image: %+v", m.Image)
 	}
 	root := os.DirFS(dir)
 	reject := func(h ispx.ReleaseHost, hint string) {

@@ -6,7 +6,7 @@ require (
 	github.com/goplus/builder/tools/ai v0.0.0-20261028063721-7ed7719569b0
 	github.com/goplus/reflectx v1.8.6
 	github.com/goplus/spx/v4 v4.0.0
-	github.com/joeykchen/ixgo2 v0.0.0-20261226010749-521ec4881b03
+	github.com/joeykchen/ixgo2 v0.0.0-20261226025133-1b23e5fa4288
 )
 
 require (

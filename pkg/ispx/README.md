@@ -44,9 +44,19 @@ PATH="$PWD/bin:$PATH" spx run --mode builder --path ./tutorial/02-Dragon -o "$si
 ./tools/ixgo2/build.sh --publish --ai /path/to/ai-project ./out/ai
 ```
 
-发布命令在本机编译项目，通过 Go 构建覆盖文件裁剪宿主绑定，保留仓库中的通用生成物。由于编译时未启用递归记忆化，构建字节码运行时会加上 `ixgo2_nomemo` 标签，移除相关代码。输出目录包含配套的 `program.ixb`、`ispx.wasm`、`wasm_exec.js` 和构建标签。代码改变后需重新发布，避免跨项目混用镜像和运行时。普通预览和 `make install WEB=1` 的构建选择保持不变。
+发布命令在本机编译项目，通过 Go 构建覆盖文件裁剪宿主绑定，保留仓库中的通用生成物。由于编译时未启用递归记忆化，构建字节码运行时会加上 `ixgo2_nomemo` 标签，移除相关代码。输出目录包含配套的 `program.ixb`、`program.ixb.json`、`ispx.wasm`、`wasm_exec.js` 和 `ispx.wasm.tags`。普通预览和 `make install WEB=1` 的构建选择保持不变。
 
-这是供已有 Web 宿主集成的运行文件。宿主照常加载游戏引擎和资源，将二进制 `program.ixb` 与 `assets/...` 放在同一个文件表，再调用 `ispx_build` 和 `ispx_start`。文件表中的内容使用 `Uint8Array`。发布命令不复制资源，也不生成 HTML。只加载来自可信发布流程的镜像。
+把同次发布的镜像、清单和原项目的 `assets/` 放进 Web 文件表。发布命令不复制资源，也不生成 HTML。项目专用 Wasm 嵌入了清单原始字节的 SHA-256，缺失、重新排版或混用清单都会导致加载失败。修改源码或资源后请重新发布。校验和用于发现损坏与混用，仍须信任发布来源。
+
+| 清单字段 | 用途 |
+| --- | --- |
+| `image` | 记录格式、镜像 ID、脚本目标和启动入口。加载时逐项核对引用的宿主符号、签名、调用模式和生成的适配规则。 |
+| `host`、`extensions` | 核对宿主和扩展身份，记录扩展模块版本。 |
+| `tools`、`buildTags` | 追溯 Go、XGo、ixgo2、ixgo2gen、SPX、引擎及运行时构建标签。本地替换模块可能显示为 `(devel)`。 |
+| `sourceSHA256`、`apiSHA256` | 分别标识编译器选中的源码与类型归档，便于区分源码和资源变更。 |
+| `assets` | 按相对路径核对资源原始字节的 SHA-256。忽略隐藏文件、目录项和符号链接。 |
+
+[Web 宿主](../../cmd/ispx/web/game.js) 在上传前用 Web Crypto 校验资源，需要 HTTPS 或 localhost 等安全上下文。自行调用 `ispx_build` 的宿主负责校验外部资源，将镜像、清单和项目配置以 `Uint8Array` 传给 Go。Go 链接时会在脚本初始化前核对镜像、入口和绑定。手写适配器改变参数语义时请更新 `ReleaseHost.Contracts` 对应的版本。
 
 可以用 [Web 运行页](../../tools/ixgo2/web/README.md) 验证发布版。诊断性能时，用[离线编译器的 `-plan` 选项](../../cmd/ispx/README.md)导出宿主链接后的计划，再通过 `ixgo2 dump -html -plan plan.json program.ixb` 查看。计划文件仅用于诊断，运行时无需分发。
 
@@ -70,7 +80,7 @@ import (
 
 | 场景 | 从源码编译 | 加载字节码 |
 | --- | --- | --- |
-| 项目目录 `fs.FS` | `compiler.Open(dir, opts...)` | `ispx.Open(dir, register...)` 仅读取 `program.ixb` |
+| 项目目录 `fs.FS` | `compiler.Open(dir, opts...)` | `ispx.Open(dir, register...)` 有清单时核对镜像和资源 |
 | 内存中的项目 | `compiler.Compile(files, opts...)` | `ispx.LoadBytecode(data, register...)` |
 | [桌面宿主](native/run.go) | `native.Main(compiler.Open, opts...)` | `native.Main(ispx.Open, register...)` |
 | [Web 宿主](web/preview.go) | `web.Init(compiler.New(opts...).Compile)` | `web.Init(web.Bytecode(register...))` |
@@ -80,6 +90,22 @@ import (
 桌面端在仓库根目录执行 `./cmd/ispxnative/build.sh` 构建源码宿主，加 `--runtime` 构建字节码宿主。自行处理退出码时使用 `native.Run(env, compiler.Open, opts...)` 或 `native.Run(env, ispx.Open, register...)`，在同一进程内串行启动项目。
 
 导入包不会注册 JavaScript 全局函数。`web.Init` 显式发布 `ispx_build`、`ispx_start`、`ispx_stop` 和输入会话函数，Go 侧通过 `web.Build`、`web.Run` 和 `web.Shutdown` 管理。[Builder 宿主](web/bridge_js.go) 将 `web.Init` 换成 `web.InitBuilder`，额外注册 `xbuilder_set_username` 并设置 `ixgo2Runtime`。初始化一次后保持 Wasm 入口运行。
+
+通用宿主的 `ispx.Open` 和 `web.Bytecode` 兼容没有清单的旧镜像。要求完整发布目录时用 `(ispx.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(ispx.ReleaseHost{}).Load(data, sidecar)`。`ispx.LoadBytecode` 保留原始镜像加载功能。
+
+### 每局独立的输出
+
+在 `RunMain` 或 `Instantiate` 前设置 `Program.InstanceConfig`。下例把脚本打印、标准流和未处理的脚本 panic 写入同一目标。复用代码时为每局配置自己的实例和写入器，运行期间不要修改共享的程序配置。
+
+```go
+p.InstanceConfig = ixgo2.InstanceConfig{
+    PrintToStdout: true, Stdout: logWriter, Stderr: logWriter,
+}
+```
+
+这里的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。开启后，`print`、`println` 和 `fmt.Print` 系列写到实例标准输出，显式替换的格式化函数仍优先。结构化 panic 日志依次使用 `PanicOutput`、`Stderr`、开启上述选项后的 `Stdout` 和 SPX 默认日志。SPX 仍通过 `Program.Getenv` 解析 `os.Getenv`。
+
+原生脚本挂起后可在不同线程或锁深度下恢复和取消。请串行操作同一实例，丢弃挂起的调用前执行 `Cancel`。可重入宿主函数可能运行在独立 goroutine 上，涉及引擎线程的操作仍需派发到主线程。
 
 ### 挂载扩展
 
@@ -94,7 +120,7 @@ opt := compiler.WithCheckedExtension(ispxai.RegisterChecked, "ai", ispxai.Packag
 program, err := compiler.Open(dir, opt)
 ```
 
-`RegisterChecked` 遇到重复声明的包路径或已有绑定时返回错误。仍需覆盖已有实现的扩展可用 `WithExtension` 和 `Register`。舞台和精灵可以直接使用 `ai`。普通 XGo 源文件需显式导入库。[字节码入口](../../cmd/ispx/ai/runtime/main_js.go) 仅从扩展的 `runtime` 子包导入 `RegisterBindings`。
+`RegisterChecked` 遇到重复声明的包路径或已有绑定时返回错误。仍需覆盖已有实现的扩展可用 `WithExtension` 和 `Register`。舞台和精灵可以直接使用 `ai`。普通 XGo 源文件需显式导入库。[字节码入口](../../cmd/ispx/ai/runtime/main_js.go) 从扩展的 `runtime` 子包取得绑定与传参规则，和离线编译器共用[发布配置](../../cmd/ispx/ai/internal/aihost/host.go)。
 
 `Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
