@@ -194,12 +194,10 @@ func (t *volumeTarget) ChangeSoundEffect(kind spx.SoundEffectKind, delta float64
 
 func TestScratchCompatScript(t *testing.T) {
 	p := mustCompile(t, map[string][]byte{"main.xgo": []byte(scratchCompatSource)})
-	for name, program := range map[string]*ispx.Program{"source": p, "image": reload(t, p)} {
-		t.Run(name, func(t *testing.T) {
-			if code, err := program.RunMain(); code != 0 || err != nil {
-				t.Fatalf("RunMain = %d,%v", code, err)
-			}
-		})
+	for _, program := range []*ispx.Program{p, reload(t, p)} {
+		if code, err := program.RunMain(); code != 0 || err != nil {
+			t.Fatalf("RunMain = %d,%v", code, err)
+		}
 	}
 }
 

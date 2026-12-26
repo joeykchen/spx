@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
+	"github.com/goplus/spx/v4/pkg/ispx/internal/memfs"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/project"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -126,9 +127,14 @@ func TestCompilerReusesProgram(t *testing.T) {
 	}
 }
 
-func TestCompilerUsesConfiguredClasses(t *testing.T) {
-	files := map[string][]byte{"main.spx": []byte("println 1")}
+func TestCompilerUsesConfiguredSources(t *testing.T) {
+	const tagged = "//go:build scenario\n\npackage main\nconst answer = "
+	files := memfs.FS{
+		"main.spx":  []byte("println answer"),
+		"answer.go": []byte(tagged + "42"),
+	}
 	opt := WithHost(func(h *xgo.Host) {
+		h.Options.BuildTags = []string{"scenario"}
 		h.Frontend.GoxMod = []byte(`xgo 1.8.0
 project main.spx Game github.com/goplus/spx/v4
 class -embed *.unit SpriteImpl
@@ -138,40 +144,24 @@ class -embed *.unit SpriteImpl
 	if _, err := c.Compile(files); err != nil {
 		t.Fatal(err)
 	}
-	files["Part.unit"] = nil
+	files["ignored.go"] = []byte("//go:build !scenario\n\ninvalid")
+	if !c.matches(files) {
+		t.Fatal("a file excluded by the host invalidated the program")
+	}
+	files["Part.unit"] = []byte("println answer")
 	if c.matches(files) {
 		t.Fatal("missed work extension installed by the host")
 	}
-	p, err := Open(fstest.MapFS{"main.spx": {Data: files["main.spx"]}, "Part.unit": {Data: []byte("println 42")}}, opt)
+	p, err := Open(files, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mustGame(t, p).Sprites["Part"] == nil {
 		t.Fatal("Open ignored work extension installed by host")
 	}
-}
-
-func TestCompilerUsesConfiguredTags(t *testing.T) {
-	opt := WithHost(func(h *xgo.Host) { h.Options.BuildTags = []string{"scenario"} })
-	files := map[string][]byte{
-		"main.xgo":  []byte("if answer() != 42 { panic(1) }"),
-		"answer.go": []byte("//go:build scenario\n\npackage main\nfunc answer() int {return 42}"),
-	}
-	dir := fstest.MapFS{"main.xgo": {Data: files["main.xgo"]}, "answer.go": {Data: files["answer.go"]}}
-	if _, err := Open(dir, opt); err != nil {
-		t.Error(err)
-	}
-	c := New(opt)
-	first, err := c.Compile(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	files["answer.go"] = []byte("//go:build scenario\n\npackage main\nfunc answer() int {return 43}")
-	second, err := c.Compile(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second == first {
+	delete(files, "Part.unit")
+	files["answer.go"] = []byte(tagged + "43")
+	if c.matches(files) {
 		t.Fatal("ignored an edit to a selected file")
 	}
 }
@@ -435,6 +425,14 @@ func init(){
 				t.Error("initializer panic lost its script stack")
 			}
 			checkPanicLog(t, &buf, tc.message, "main.init", "pkg.xgo", tc.line)
+
+			var reports int
+			p.OnInstance = func(i *ixgo2.Instance) {
+				i.SetUnhandledPanic(func(ixgo2.PanicError) { reports++ })
+			}
+			if _, err := p.Instantiate(); err == nil || reports != 1 || buf.Len() != 0 {
+				t.Fatalf("custom panic hook got %d reports, default log %q, error %v", reports, buf.String(), err)
+			}
 		})
 	}
 }
