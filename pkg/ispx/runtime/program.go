@@ -46,6 +46,7 @@ func (p *Program) RunMain() (int, error) {
 }
 
 // Instantiate creates an SPX game. Plain XGo programs use RunMain.
+// If initialization exits, it returns an *ixgo2.ExitError even for os.Exit(0).
 func (p *Program) Instantiate() (*classes.Game, error) {
 	if !p.Code.HasFunction(hostgen.XgoNewGameEntry) {
 		return nil, errors.New("plain XGo program has no game instance")
@@ -53,6 +54,9 @@ func (p *Program) Instantiate() (*classes.Game, error) {
 	i, err := p.newInstance()
 	if err != nil {
 		return nil, err
+	}
+	if i.Exited() {
+		return nil, &ixgo2.ExitError{Code: i.ExitCode()}
 	}
 	return hostgen.XgoNewGame(i)
 }

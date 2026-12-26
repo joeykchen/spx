@@ -184,3 +184,37 @@ func TestRuntimeRebuild(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewRetainedCallback(t *testing.T) {
+	var event ixgo2.HostCallback
+	var calls, instances int
+	p, err := compiler.Compile(map[string][]byte{
+		"main.xgo": []byte("save(func(){advance()})"),
+	}, compiler.WithBindings(func(b ixgo2.Bindings) {
+		b["save"] = ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame) { event = f.Callback(0) })
+		b["advance"] = func() { calls++ }
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.OnInstance = func(*ixgo2.Instance) { instances++ }
+	s := session{program: p}
+	for i, run := range []func() (int, error){s.run, s.run, p.RunMain} {
+		event = nil
+		if code, err := run(); code != 0 || err != nil {
+			t.Fatalf("run %d: %d, %v", i, code, err)
+		}
+		if event == nil || instances != i+1 {
+			t.Fatalf("run %d: callback registered %t, instances %d", i, event != nil, instances)
+		}
+		event()
+		want := 0
+		if i == 2 {
+			// Native main can return before the event loop starts.
+			want = 1
+		}
+		if calls != want {
+			t.Fatalf("run %d: callback executed %d times, want %d", i, calls, want)
+		}
+	}
+}

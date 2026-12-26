@@ -436,3 +436,22 @@ func init(){
 		})
 	}
 }
+
+func TestExitDuringInit(t *testing.T) {
+	for _, code := range []int{0, 7} {
+		p := mustCompile(t, map[string][]byte{
+			"main.spx": []byte(`println "unexpected"`),
+			"pkg.xgo":  []byte(fmt.Sprintf("package main\nimport \"os\"\nfunc init(){ os.Exit(%d) }", code)),
+		})
+		for _, program := range []*ispx.Program{p, reload(t, p)} {
+			game, err := program.Instantiate()
+			var exit *ixgo2.ExitError
+			if game != nil || !errors.As(err, &exit) || exit.Code != code {
+				t.Errorf("Instantiate after os.Exit(%d) returned game %t, error %v", code, game != nil, err)
+			}
+			if got, err := program.RunMain(); got != code || err != nil {
+				t.Errorf("RunMain after os.Exit(%d) returned %d, %v", code, got, err)
+			}
+		}
+	}
+}
