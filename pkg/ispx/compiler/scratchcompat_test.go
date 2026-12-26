@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
+	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -193,8 +194,12 @@ func (t *volumeTarget) ChangeSoundEffect(kind spx.SoundEffectKind, delta float64
 
 func TestScratchCompatScript(t *testing.T) {
 	p := mustCompile(t, map[string][]byte{"main.xgo": []byte(scratchCompatSource)})
-	if code, err := p.RunMain(); code != 0 || err != nil {
-		t.Fatalf("RunMain = %d,%v", code, err)
+	for name, program := range map[string]*ispx.Program{"source": p, "image": reload(t, p)} {
+		t.Run(name, func(t *testing.T) {
+			if code, err := program.RunMain(); code != 0 || err != nil {
+				t.Fatalf("RunMain = %d,%v", code, err)
+			}
+		})
 	}
 }
 

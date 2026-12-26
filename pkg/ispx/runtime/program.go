@@ -20,7 +20,8 @@ type Program struct {
 	Code *ixgo2.Program
 	// PanicOutput optionally redirects structured script panic logs.
 	PanicOutput io.Writer
-	// OnInstance attaches host instrumentation before package initialization.
+	// OnInstance runs after the default hooks are installed and before
+	// package initialization. It can replace any of these hooks.
 	OnInstance   func(*ixgo2.Instance)
 	Getenv       func(string) string
 	AfterMethod  func(string)
@@ -57,25 +58,24 @@ func (p *Program) Instantiate() (*classes.Game, error) {
 }
 
 func (p *Program) newInstance() (*ixgo2.Instance, error) {
+	i, err := p.Code.Instantiate(ixgo2.InstanceConfig{})
+	if err != nil {
+		return nil, err
+	}
 	report := logRuntimePanic
 	if p.PanicOutput != nil {
 		report = newPanicHandler(p.PanicOutput)
-	}
-	i := p.Code.Instantiate()
-	if p.OnInstance != nil {
-		p.OnInstance(i)
-	}
-	if err := i.RunInit(); err != nil {
-		var fault *ixgo2.PanicError
-		if errors.As(err, &fault) {
-			report(*fault)
-		}
-		return nil, err
 	}
 	i.SetUnhandledPanic(report)
 	i.SetCallbackYield(4096, engine.CheckScriptBudget)
 	if after := p.AfterMethod; after != nil {
 		i.SetFuncHookFor(p.WatchMethods, nil, func(info ixgo2.DebugInfo) { after(info.Function) })
+	}
+	if p.OnInstance != nil {
+		p.OnInstance(i)
+	}
+	if err := i.RunInit(); err != nil {
+		return nil, err
 	}
 	return i, nil
 }

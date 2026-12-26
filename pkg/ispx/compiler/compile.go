@@ -132,8 +132,16 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		return nil, err
 	}
 	files := src.files
+	// Read directories and track edits using the same target and tags as Compile.
+	selection := h.Frontend
+	if src.dir != nil || cache != nil {
+		selection, err = h.FrontendConfig()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if src.dir != nil {
-		files, err = h.Frontend.ReadFiles(src.dir)
+		files, err = selection.ReadFiles(src.dir)
 		if err != nil {
 			return nil, err
 		}
@@ -146,7 +154,7 @@ func (src projectSource) compile(opts []Option, cache *Compiler) (*ispx.Program,
 		return nil, err
 	}
 	if cache != nil {
-		cache.matches, err = h.Frontend.SourceMatcher(files)
+		cache.matches, err = selection.SourceMatcher(files)
 		if err != nil {
 			return nil, err
 		}

@@ -151,6 +151,31 @@ class -embed *.unit SpriteImpl
 	}
 }
 
+func TestCompilerUsesConfiguredTags(t *testing.T) {
+	opt := WithHost(func(h *xgo.Host) { h.Options.BuildTags = []string{"scenario"} })
+	files := map[string][]byte{
+		"main.xgo":  []byte("if answer() != 42 { panic(1) }"),
+		"answer.go": []byte("//go:build scenario\n\npackage main\nfunc answer() int {return 42}"),
+	}
+	dir := fstest.MapFS{"main.xgo": {Data: files["main.xgo"]}, "answer.go": {Data: files["answer.go"]}}
+	if _, err := Open(dir, opt); err != nil {
+		t.Error(err)
+	}
+	c := New(opt)
+	first, err := c.Compile(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["answer.go"] = []byte("//go:build scenario\n\npackage main\nfunc answer() int {return 43}")
+	second, err := c.Compile(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second == first {
+		t.Fatal("ignored an edit to a selected file")
+	}
+}
+
 func runTwice(t *testing.T, p *ispx.Program) {
 	t.Helper()
 	for n := 1; n <= 2; n++ {
@@ -405,6 +430,9 @@ func init(){
 			var fault *ixgo2.PanicError
 			if !errors.As(err, &fault) || fault.Value != tc.message {
 				t.Fatal(err)
+			}
+			if len(slices.Collect(fault.Frames())) == 0 {
+				t.Error("initializer panic lost its script stack")
 			}
 			checkPanicLog(t, &buf, tc.message, "main.init", "pkg.xgo", tc.line)
 		})
