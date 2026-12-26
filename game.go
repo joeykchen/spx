@@ -68,6 +68,11 @@ const (
 	baseScreenHeight            = 360
 )
 
+type dynamicSprite interface {
+	Sprite
+	coreproject.DynamicSprite[Sprite]
+}
+
 // Game represents the main game instance with all core systems.
 type Game struct {
 	visualObject
@@ -87,6 +92,7 @@ type Game struct {
 	camera *cameraImpl
 
 	spriteTypes      map[string]reflect.Type
+	dynamicSprites   []dynamicSprite
 	spritePrototypes map[string]Sprite
 	sounds           map[string]sound
 
@@ -173,9 +179,15 @@ func (p *Game) initGame(sprites []Sprite) *Game {
 	p.spriteTypes = make(map[string]reflect.Type)
 	p.syncBuffer = engine.NewSpriteSyncBuffer(initialSpriteSyncBufferSize)
 	p.penSyncBuffer = engine.NewPenSyncBuffer(initialPenSyncBufferSize)
+	p.dynamicSprites = nil
 	for _, spr := range sprites {
 		tySpr := reflect.TypeOf(spr).Elem()
-		p.spriteTypes[tySpr.Name()] = tySpr
+		name := tySpr.Name()
+		if dynamic, ok := spr.(dynamicSprite); ok {
+			name = dynamic.SPXClassName()
+			p.dynamicSprites = append(p.dynamicSprites, dynamic)
+		}
+		p.spriteTypes[name] = tySpr
 	}
 	return p
 }

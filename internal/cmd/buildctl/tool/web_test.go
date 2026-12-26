@@ -74,6 +74,7 @@ func TestInstallWeb(t *testing.T) {
 set -eu
 if [ "$*" = "env GOROOT" ]; then echo "$FAKE_GOROOT"; exit 0; fi
 [ "$1" = build ] && [ "$GOOS/$GOARCH" = js/wasm ] || exit 1
+case " $* " in *" -tags=ixgo2_noreflect "*) ;; *) exit 1 ;; esac
 while [ "$1" != -o ]; do shift; done
 printf %s "${FAKE_WASM-wasm}" > "$2"
 exit "${FAKE_BUILD_EXIT:-0}"

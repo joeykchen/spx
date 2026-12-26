@@ -37,17 +37,6 @@ func SetRunWithoutScreenRefresh(enabled bool) (previous bool) {
 	return engine.SetRunWithoutScreenRefresh(enabled)
 }
 
-// Warp runs call in warp mode and restores the previous mode afterward.
-func Warp(call func()) {
-	engine.RunWithoutScreenRefresh(call)
-}
-
-// Procedure runs call at a Scratch custom-procedure boundary.
-// A stop-this-script signal exits the procedure and resumes its caller.
-func Procedure(call func()) {
-	engine.RunStopThisScript(call)
-}
-
 // Scheduling.
 func SchedNow() int {
 	if thread := scheduler.Caller(); thread != nil && !handleMainExecutionTimeout(thread) {
@@ -65,23 +54,6 @@ func Sched() int {
 	engine.WaitNextFrame()
 	engine.Panic(coreruntime.LoopExecutionTimedOutMsg)
 	return 0
-}
-
-func Forever(call func()) {
-	coreruntime.Forever(call, engine.NewControlFlowWaiter())
-}
-
-func Repeat(times int, call func()) {
-	coreruntime.Repeat(times, call, engine.NewControlFlowWaiter())
-}
-
-// The __xgo_autoclosure_ prefix preserves XGo's command-style condition syntax.
-func RepeatUntil(__xgo_autoclosure_condition func() bool, call func()) {
-	coreruntime.RepeatUntil(__xgo_autoclosure_condition, call, engine.NewControlFlowWaiter())
-}
-
-func WaitUntil(__xgo_autoclosure_condition func() bool) {
-	coreruntime.WaitUntil(__xgo_autoclosure_condition, engine.NewControlFlowWaiter())
 }
 
 // Stop stops scripts selected by kind.

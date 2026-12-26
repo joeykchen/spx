@@ -27,7 +27,7 @@ import (
 )
 
 func (p *Game) applySpriteFields(gamer reflect.Value, plan *projectPlan) {
-	for i := range gamer.NumField() {
+	for i := range p.spriteFieldCount(gamer) {
 		name, sprite := p.allocSpriteField(gamer, i)
 		if sprite == nil {
 			continue
@@ -60,7 +60,13 @@ func (p *Game) applySpritePrototype(name string, gamer reflect.Value, plan *proj
 // The plan validates the layout and owner before application allocates live sprites.
 func (p *Game) loadPreparedSprite(sprite Sprite, name string, gamer reflect.Value, prepared *spritePlan) {
 	vSpr := reflect.ValueOf(sprite).Elem()
-	vSpr.SetZero()
+	// Dynamic handles predate loading. Reset their engine state but preserve
+	// class identity and interpreter-owned storage for monitor bindings.
+	if _, ok := sprite.(dynamicSprite); ok {
+		*prepared.base(vSpr) = SpriteImpl{}
+	} else {
+		vSpr.SetZero()
+	}
 	coreproject.WritableField(vSpr.Field(spriteOwnerField)).Set(gamer.Addr())
 	base := prepared.base(vSpr)
 	// Paths in config are already normalized by coreproject.LoadSpriteConfig.
@@ -171,6 +177,9 @@ func (p *Game) applyStageEntries(gamer reflect.Value, plan *projectPlan) []Sprit
 		case "prototype":
 			prototype := p.applySpritePrototype(entry.prototype, gamer, plan)
 			spr := spriteOf(prototype)
+			if len(entry.sprite.properties) != 0 {
+				applySpriteOverrides(spr, entry.sprite.properties[0])
+			}
 			spr.setLayer(layer + firstSpriteLayer)
 			p.scene.add(spr)
 			sprites = append(sprites, prototype)
@@ -182,23 +191,37 @@ func (p *Game) applyStageEntries(gamer reflect.Value, plan *projectPlan) []Sprit
 			p.scene.add(dest)
 			sprites = append(sprites, sp)
 		case "sprites":
-			field := coreproject.WritableField(gamer.Field(entry.sprite.field))
-			items := reflect.MakeSlice(field.Type(), len(entry.sprite.properties), len(entry.sprite.properties))
+			start := len(sprites)
+			var field, items reflect.Value
+			if entry.sprite.group == "" {
+				field = coreproject.WritableField(gamer.Field(entry.sprite.field))
+				items = reflect.MakeSlice(field.Type(), len(entry.sprite.properties), len(entry.sprite.properties))
+			}
 			var prototype Sprite
 			if len(entry.sprite.properties) != 0 {
 				prototype = p.applySpritePrototype(entry.prototype, gamer, plan)
 			}
 			for i, properties := range entry.sprite.properties {
-				item := items.Index(i)
-				if item.Kind() == reflect.Pointer {
-					item.Set(reflect.New(entry.sprite.typ))
-					item = item.Elem()
+				var item reflect.Value
+				if entry.sprite.group != "" {
+					item = reflect.New(entry.sprite.typ).Elem()
+				} else {
+					item = items.Index(i)
+					if item.Kind() == reflect.Pointer {
+						item.Set(reflect.New(entry.sprite.typ))
+						item = item.Elem()
+					}
 				}
 				dest, sp := instantiateStageSprite(item, prototype, properties)
 				p.scene.add(dest)
 				sprites = append(sprites, sp)
 			}
-			field.Set(items)
+			if entry.sprite.group != "" {
+				groups := gamer.Addr().Interface().(coreproject.DynamicGroups[Sprite])
+				groups.SPXSetGroup(entry.sprite.group, sprites[start:])
+			} else {
+				field.Set(items)
+			}
 		case "stageMonitor", "monitor":
 			monitor, err := newMonitor(gamer, entry.monitor)
 			if err != nil {

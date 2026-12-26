@@ -103,16 +103,22 @@ func (cmd *CmdTool) runBuildLauncher() error {
 			EffectivePath: source.effectivePath, EffectiveVersion: source.effectiveVersion,
 			Main: source.main, SourceMode: source.sourceMode,
 		},
-		GoCommand: source.goCommand, WorkDir: source.workDir, GoWork: source.goWork,
-		GraphFlags: source.graphFlags, BuildFlags: buildLauncherBuildFlags(cmd.Args), Output: stage,
+		GoCommand: source.goCommand, WorkDir: source.workDir,
+		BuildFlags: buildLauncherBuildFlags(cmd.Args), Output: stage,
 		BridgePackage: spxModulePath + "/cmd/ispxnative", VerifyGraph: source.verifyGraph,
-		IO: launchpack.IO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Env: source.runtimeEnv(cmd.BinDir)},
+		IO: launchpack.IO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr},
 	}
 	builder := cmd.launcherBuilder
 	if builder == nil {
 		builder = launchpack.BuildLauncher
 	}
-	if _, err := builder(context.Background(), config); err != nil {
+	source.env = source.runtimeEnv(cmd.BinDir)
+	err = source.withInterpreter(source.interpreter, func(q launcherGraphQuery) error {
+		config.GraphFlags, config.GoWork, config.IO.Env = q.graphFlags, q.goWork, q.env
+		_, err := builder(context.Background(), config)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("buildlauncher: %w", err)
 	}
 	if err := commitLauncherOutput(stage, final, protected); err != nil {

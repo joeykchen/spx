@@ -31,8 +31,8 @@ jobs:
       - name: Build Go packages
         shell: bash
         run: |
-          # The native interpreter is built separately as a shared library below.
-          packages="$(go list ./... | grep -v '/cmd/ispxnative$')"
+          # cmd/ispx has only tests on desktop. Build the two shared libraries below.
+          packages="$(go list ./... | grep -Ev '/cmd/(ispx|ispxnative(/runtime)?)$')"
           go build -v $packages
 
       - name: Test native platform behavior
@@ -57,3 +57,8 @@ jobs:
         shell: bash
         working-directory: cmd/ispxnative
         run: ./build.sh
+
+      - name: Build native bytecode host
+        shell: bash
+        working-directory: cmd/ispxnative
+        run: ./build.sh --runtime

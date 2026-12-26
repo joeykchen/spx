@@ -55,7 +55,7 @@ var commandSpecs = []commandSpec{
 	{name: "build", group: "Development & Building", summary: "Build the dynamic library", setup: projectSetup, importAssets: true, build: (*CmdTool).buildSharedLibrary},
 	{name: "buildlauncher", group: "Development & Building", summary: "Build a launcher without Godot or an XGo driver", run: (*CmdTool).runBuildLauncher},
 	{name: "buildtinygo", group: "Development & Building", summary: "Build a TinyGo static library for ESP32", setup: projectSetup, build: (*CmdTool).buildTinyGo},
-	{name: "run", group: "Development & Building", summary: "Run in interpreted mode", setup: interpretedSetup, run: (*CmdTool).handleInterpretedRunCommand},
+	{name: "run", group: "Development & Building", summary: "Run with ixgo2 on desktop or in a browser", setup: interpretedSetup, run: (*CmdTool).handleInterpretedRunCommand},
 	{name: "runnative", group: "Development & Building", summary: "Run with the native PC runtime", setup: projectSetup, build: (*CmdTool).buildSharedLibrary, run: (*CmdTool).executeRunNative},
 	{name: "editor", group: "Development & Building", summary: "Open the project in editor mode", setup: projectSetup, importAssets: true, build: (*CmdTool).buildSharedLibrary, run: (*CmdTool).executeEditor},
 	{name: "rune", group: "Development & Building", summary: "Run with engine after importing assets", setup: projectSetup, importAssets: true, build: (*CmdTool).buildSharedLibrary, run: (*CmdTool).executeRune},
@@ -90,6 +90,14 @@ func (cmd *CmdTool) dispatch(spec commandSpec, fsRelDir, dstRelDir string) error
 		if err := cmd.Args.ValidateProjectPath(flag.CommandLine); err != nil {
 			return err
 		}
+	}
+	if spec.setup == webExportSetup && cmd.Args.SPXRoot != "" {
+		// The watcher re-exports from the game directory.
+		root, err := canonicalDirectory(cmd.Args.SPXRoot)
+		if err != nil {
+			return fmt.Errorf("locate SPX checkout: %w", err)
+		}
+		cmd.Args.SPXRoot = root
 	}
 	if err := cmd.prepareCommand(spec, fsRelDir, dstRelDir); err != nil {
 		return err

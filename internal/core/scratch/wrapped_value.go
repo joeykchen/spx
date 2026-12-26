@@ -23,7 +23,10 @@ type Value struct {
 
 // NewValue creates a Value, unwrapping one layer of Value from v.
 func NewValue(v any) Value {
-	return WrapValue(UnwrapValue(v))
+	if value, ok := v.(Value); ok {
+		return value
+	}
+	return Value{data: v}
 }
 
 // WrapValue stores v unchanged, including any existing Value wrapper.
@@ -55,8 +58,7 @@ func (p Value) Float() float64 {
 }
 
 func (p *Value) Set(v any) {
-	if p == nil {
-		return
+	if p != nil {
+		*p = NewValue(v)
 	}
-	p.data = UnwrapValue(v)
 }

@@ -73,7 +73,7 @@ func (cmd CmdTool) exportWebMode(mode string) error {
 		if err != nil {
 			return err
 		}
-		if !current.watch || strconv.Itoa(current.pid) != owner || !current.belongsTo(project, cmd.BinDir) {
+		if !current.watch || strconv.Itoa(current.pid) != owner || !current.belongsTo(project, cmd.previewOwner()) {
 			return errors.New("web preview is no longer active")
 		}
 	}

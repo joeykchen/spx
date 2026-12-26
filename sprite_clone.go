@@ -87,9 +87,13 @@ func createRuntimeClone(src *SpriteImpl) (added *SpriteImpl) {
 	// Re-running Main re-registers clone events but also replays XGo_Init.
 	// Save top-level user fields first, then restore them without changing
 	// the existing out.Set(in) reference semantics.
-	userState := snapshotSpriteUserFields(out)
-	runMain(outPtr.Main)
-	restoreSpriteUserFields(userState)
+	if dynamic, ok := outPtr.(dynamicSprite); ok {
+		runMain(func() { dynamic.SPXCloneMain(src.sprite) })
+	} else {
+		userState := snapshotSpriteUserFields(out)
+		runMain(outPtr.Main)
+		restoreSpriteUserFields(userState)
+	}
 	return shapes.addClonedShape(src, dest)
 }
 

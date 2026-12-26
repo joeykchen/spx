@@ -57,9 +57,9 @@ type stageEntry struct {
 	measure   coreproject.MeasureShape
 }
 
-// stageSprite binds the same direct field on the preparation copy and live game.
 type stageSprite struct {
 	field      int
+	group      string // dynamic group name, otherwise use the Go field index
 	typ        reflect.Type
 	properties []spriteOverrides
 }
@@ -86,7 +86,7 @@ func (p *Game) prepareProject(fs spxfs.Dir, proj *coreproject.ProjectConfig, gam
 		}
 		preview = reflect.New(gamer.Type()).Elem()
 		preview.Set(gamer)
-		for i := range preview.NumField() {
+		for i := range p.spriteFieldCount(preview) {
 			name, sprite := p.allocSpriteField(preview, i)
 			if sprite == nil {
 				continue
@@ -132,9 +132,20 @@ func (p *Game) prepareSpritePrototype(fs spxfs.Dir, name string, typ reflect.Typ
 	return nil
 }
 
+func (g *Game) spriteFieldCount(v reflect.Value) int {
+	if g.dynamicSprites != nil {
+		return len(g.dynamicSprites)
+	}
+	return v.NumField()
+}
+
 // Allocate all eligible fields, but return only registered sprites to load.
 // Registered non-sprite interface fields are initialized too.
 func (g *Game) allocSpriteField(v reflect.Value, i int) (string, Sprite) {
+	if g.dynamicSprites != nil {
+		s := g.dynamicSprites[i]
+		return s.SPXClassName(), s
+	}
 	name := v.Type().Field(i).Name
 	field := coreproject.WritableField(v.Field(i))
 	value := field.Addr()
@@ -188,11 +199,43 @@ func (p *Game) prepareStageEntry(fs spxfs.Dir, gamer reflect.Value, raw any, pla
 	var err error
 	switch entry.kind {
 	case "sprite", "sprites":
-		entry.sprite, err = prepareStageSprite(gamer, shape, entry.kind == "sprites")
+		// A named dynamic target is the same original as a bare zorder name,
+		// with the object-form placement overrides applied.
+		if entry.kind == "sprite" && p.dynamicSprites != nil {
+			name, _ := shape["target"].(string)
+			if _, ok := plan.sprites[name]; !ok {
+				return entry, fmt.Errorf("stage sprite target %q is not defined", name)
+			}
+			properties, err := parseSpriteOverrides(shape)
+			entry.kind, entry.prototype = "prototype", name
+			entry.sprite.properties = []spriteOverrides{properties}
+			return entry, err
+		}
+		if entry.kind == "sprites" && p.dynamicSprites != nil {
+			target, _ := shape["target"].(string)
+			groups, ok := gamer.Addr().Interface().(coreproject.DynamicGroups[Sprite])
+			if !ok {
+				return entry, fmt.Errorf("dynamic stage sprites target %q is not defined", target)
+			}
+			entry.prototype = groups.SPXGroupClass(target)
+			typ := p.spriteTypes[entry.prototype]
+			if target == "" || entry.prototype == "" || typ == nil {
+				return entry, fmt.Errorf("stage sprites target %q is not defined", target)
+			}
+			items, ok := shape["items"].([]any)
+			if !ok {
+				return entry, fmt.Errorf("stage shape items must be an array")
+			}
+			entry.sprite, err = prepareSpriteItems(stageSprite{group: target, typ: typ}, target, items)
+		} else {
+			entry.sprite, err = prepareStageSprite(gamer, shape, entry.kind == "sprites")
+			if err == nil && entry.kind == "sprites" {
+				entry.prototype = entry.sprite.typ.Name()
+			}
+		}
 		if err != nil || entry.kind == "sprite" || len(entry.sprite.properties) == 0 {
 			return entry, err
 		}
-		entry.prototype = entry.sprite.typ.Name()
 		if err = p.prepareSpritePrototype(fs, entry.prototype, entry.sprite.typ, gamer, plan); err != nil {
 			return entry, err
 		}
@@ -333,6 +376,10 @@ func prepareStageSprite(gamer reflect.Value, shape coreproject.StageShape, multi
 		return entry, fmt.Errorf("stage sprites target %q has invalid item type %s", target, field.Type().Elem())
 	}
 	entry.typ = typ
+	return prepareSpriteItems(entry, target, items)
+}
+
+func prepareSpriteItems(entry stageSprite, target string, items []any) (stageSprite, error) {
 	entry.properties = make([]spriteOverrides, len(items))
 	for i, item := range items {
 		shape, ok := item.(coreproject.StageShape)

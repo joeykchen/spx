@@ -48,7 +48,10 @@ Examples:
 
     #CMDNAME init                         # Create a project in current path
     #CMDNAME init ./test/demo01           # Create a project at path ./test/demo01
-    #CMDNAME run --path ./myproject       # Run project in interpreted mode
+    #CMDNAME run --path ./myproject       # Run project with ixgo2
+    #CMDNAME run --mode web               # Preview the current project in the browser
+    #CMDNAME run --mode web -o ../out     # Export a static preview
+    #CMDNAME run --mode builder -o ../out # Stage a site with prebuilt Wasm
     #CMDNAME runnative --path ./myproject # Run project with the native PC runtime
     #CMDNAME build --servermode           # Build in server mode
     #CMDNAME runweb ./myproject           # Preview a project in a browser
@@ -85,12 +88,37 @@ func (cmd *CmdTool) parseCommandLineArgs(help *bool) error {
 	case "--version":
 		name = "version"
 	}
-	if err := cmd.Args.Parse(flag.CommandLine, name, os.Args[2:]); err != nil {
+	tail, err := cmd.Args.ParseCommand(flag.CommandLine, name, os.Args[2:])
+	if err != nil {
 		return err
 	}
+	cmd.engineTail = tail
 	if *help {
 		cmd.Args.CmdName = "help"
 		return nil
+	}
+	if cmd.Args.Mode == "builder" || name == "run" && cmd.Args.Mode == "web" {
+		if name != "run" {
+			return fmt.Errorf("--mode builder requires the run command")
+		}
+		var unsupported string
+		flag.CommandLine.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "mode", "spx", "path", "o", "v":
+			case "headless", "no-browser", "port":
+				if cmd.Args.Mode != "web" || cmd.Args.Output != "" {
+					unsupported = f.Name
+				}
+			default:
+				unsupported = f.Name
+			}
+		})
+		if unsupported != "" {
+			return fmt.Errorf("--%s is not supported by --mode %s", unsupported, cmd.Args.Mode)
+		}
+	}
+	if cmd.Args.QuitAfter < 0 {
+		return fmt.Errorf("--quit-after must be nonnegative")
 	}
 	if cmd.Args.Watch && name != "runweb" {
 		return fmt.Errorf("--watch is only supported by runweb")

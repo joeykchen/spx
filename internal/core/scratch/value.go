@@ -28,10 +28,7 @@ import (
 // UnwrapValue unwraps one layer of Value. It uses the concrete value type so
 // pointers and other types with a Raw method retain their original behavior.
 func UnwrapValue(v any) any {
-	if v, ok := v.(Value); ok {
-		return v.Raw()
-	}
-	return v
+	return NewValue(v).Raw()
 }
 
 // ToString formats Scratch numbers as JavaScript does and nil as empty text.
@@ -40,6 +37,8 @@ func ToString(v any) string {
 	switch v := v.(type) {
 	case nil:
 		return ""
+	case string:
+		return v
 	case float64:
 		return formatNumber(v)
 	default:

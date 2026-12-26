@@ -1,23 +1,70 @@
 # Web interpreter development
 
+The [preview](main_js.go) compiles edits in the browser. For publishing, the
+[offline compiler](compiler/main.go) writes `program.ixb` and a release sidecar
+on the build machine. The [Web runtime](runtime/main_js.go) checks the pair
+without linking the compiler.
+
 The browser assets and JavaScript tests are under `cmd/ispx/web` and `cmd/ispx/tests`.
 
 From the repository root, run `make build-wasm` to install the Web interpreter
 at `.spx/bin/ispx.wasm` by default. Set `SPX_BIN` to an absolute path to change
 the installation directory. The installer copies the build toolchain's
 `$(go env GOROOT)/lib/wasm/wasm_exec.js` to `.spx/bin/ispx/go.wasm.exec.js`.
-`spx runweb` and all Web exports use this matched pair. Run `make build-wasm`
+By default, `spx runweb` and Web exports use this pair. Run `make build-wasm`
 again after editing the interpreter or browser files. This leaves the installed
 CLI and native library intact.
 
-The Web interpreter omits the ixgo bindings for `syscall/js` and `net/http` by default.
-With `syscall/js`, a game can call browser APIs directly.
-If the runner shares an origin with the page hosting it, someone else's game can read or modify that page and access data the site stores in the player's browser.
-With `net/http`, a game can send requests that may carry the player's browser cookies, creating a cross-site request forgery (CSRF) risk.
-Hosts embedding `pkg/ispx` can enable either import for project scripts by blank-importing its binding (`github.com/goplus/ixgo/pkg/syscall/js` or `github.com/goplus/ixgo/pkg/net/http`) in their WebAssembly entry point.
+Set `IXGO2_ROOT` when using `tools/ixgo2/build.sh` to test a local ixgo2 checkout.
 
-Run `bash .github/scripts/ci/test_go_coverage.sh web` to test the interpreter
-and other Web packages under Node.js with `js/wasm`.
+The Web interpreter does not expose `syscall/js` or `net/http` to game scripts. The
+[host generator](../../pkg/ispx/generate.go) discovers APIs from the framework and its Go declarations.
+Importing the library or the [Web adapter](../../pkg/ispx/web) leaves
+JavaScript globals untouched. For a standalone preview, pass
+`compiler.New().Compile` to `web.Init`. Pass `web.Bytecode()` to load a
+published project instead. Both entry points use `web.InitBuilder` when
+the host needs the username callback and Builder runtime marker.
 
-Run `make generate-runtime` to regenerate the interpreter registrations and private interface method data used by the
-interpreter.
+Test the preview and publishing scripts from the repository root.
+
+```sh
+python3 tools/ixgo2/build_test.py
+```
+
+Run `make generate-runtime` from the repository root to regenerate the SPX host bindings and XGo type archive.
+
+For a precompiled project, run `./tools/ixgo2/build.sh --publish PROJECT OUTPUT_DIR`
+from the SPX root. The script runs `./compiler`, then builds `./runtime` with the
+bindings needed by that project. Ship `program.ixb`, the exact bytes of
+`program.ixb.json`, and the original `assets/` tree together. Each specialized
+Wasm checks the sidecar digest embedded at link time before loading the image.
+The shared runner checks asset digests with Web Crypto over HTTPS or localhost.
+An embedder calling `ispx_build` directly must verify external assets separately
+and pass both release files and JSON resources to Wasm.
+
+For a shared runtime, add `-manifest /tmp/program.ixb.json` and optionally
+`-runtime-tags ixgo2_noreflect` to the compiler command below. The compiler
+prints the digest of the sidecar. Use `-plan` in the same invocation to share
+the final link. Generic runtimes retain support for image-only projects.
+
+To produce only the bytecode, run this command from the SPX root.
+
+```sh
+go -C cmd/ispx run ./compiler -o /tmp/program.ixb "$PWD/tutorial/01-Weather"
+```
+
+Add `-plan` to inspect the published image with the matching host bindings.
+The compiler reloads the bytecode without executing initializers or scripts.
+The report records the script target and the host profile (`spx`). It describes static choices and contains no runtime measurements.
+
+```sh
+go -C cmd/ispx run ./compiler -o /tmp/program.ixb -plan /tmp/plan.json "$PWD/tutorial/01-Weather"
+ixgo2 dump -html -plan /tmp/plan.json /tmp/program.ixb
+```
+
+Open `/tmp/program.ixb.html` locally. Regenerate the plan with the image after
+editing a project so that function IDs continue to match.
+
+To keep all bindings for a shared runtime, build the command directly with
+`GOOS=js GOARCH=wasm go build -o ispx.wasm ./runtime` inside `cmd/ispx`.
+See [the publishing guide](../../pkg/ispx/README.md#向嵌入方交付预编译项目) for the files to deploy.

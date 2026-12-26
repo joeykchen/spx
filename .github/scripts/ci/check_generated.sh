@@ -10,7 +10,9 @@ fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 
 SPX_MODULE_SRC="$PWD/godot_modules/spx" go -C internal/cmd/codegen run .
-go generate ./pkg/ispx
+# Go export data in api.zip includes the compiler patch version.
+go_version=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["toolchain"]["go"])' < internal/release/runtime.lock.json)
+GOTOOLCHAIN="go$go_version" IXGO2GEN_CHECK=1 go generate ./pkg/ispx
 
 changes=$(git status --porcelain --untracked-files=all)
 if [ -n "$changes" ]; then

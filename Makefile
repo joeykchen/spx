@@ -16,7 +16,7 @@ ENGINE_TARGETS := build-editor build-desktop build-android build-ios
 BUILDCTL_TARGETS := install install-global setup setup-web dev doctor download \
 	list-demos template-editor $(DEMO_TARGETS) runweb stop stop-all \
 	$(ENGINE_TARGETS) build-web build-wasm export-pack export-web install-apk buildctl clean-assets
-LOCKED_GO_TARGETS := format generate-bindings generate-runtime
+LOCKED_GO_TARGETS := format generate-bindings generate-runtime check-runtime
 PIN_TARGETS := pin-godot pin-godot-unpublished pin-godot-candidate
 
 .PHONY: $(BUILDCTL_TARGETS) $(LOCKED_GO_TARGETS) $(PIN_TARGETS)
@@ -110,7 +110,7 @@ install-apk: ### Export and install an Android APK from APK_PROJECT_DIR
 ## Developer tools
 buildctl: ### Compile the local build tool in .bin
 
-generate: ### Generate bindings and runtime registrations, then format Go code
+generate: ### Generate engine and interpreter bindings, then format Go code
 	$(MAKE) generate-bindings
 	$(MAKE) generate-runtime
 	$(MAKE) format
@@ -118,8 +118,12 @@ generate: ### Generate bindings and runtime registrations, then format Go code
 generate-bindings: ### Generate Godot and GDExtension bindings
 	cd ./internal/cmd/codegen && $(LOCKED_GO) run .
 
-generate-runtime: ### Generate interpreter registrations and icall filters
-	$(LOCKED_GO) generate ./pkg/ispx
+check-runtime: export IXGO2GEN_CHECK := 1
+generate-runtime: ### Generate ixgo2 host bindings, classes and type archive
+check-runtime: ### Verify ixgo2 host outputs without writing files
+generate-runtime check-runtime:
+	set -e; . ./tools/ixgo2/workspace.sh; ixgo2_workspace "$$PWD"; \
+	$(LOCKED_GO) generate -run=ixgo2gen ./pkg/ispx
 
 format: ### Format Go sources, including the Web interpreter
 	$(LOCKED_GO) fmt ./...
