@@ -15,7 +15,7 @@ var ixgenArchive string
 
 // NewHost returns the generated bindings and XGo project declarations.
 func NewHost() xgo.Host {
-	return xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main"}, Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
+	return xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main", Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}}, Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
 		New:       "spx.XgoNew",
 		Lookup:    "spx.XgoLookup",
 		Group:     "spx.XgoGroup",
@@ -872,37 +872,25 @@ func GetInputSessionStatus() InputSessionStatus {
 	r0_0, r0_1, r0_2, r0_3, r0_4, r0_5, r0_6, r0_7, r0_8 := XgoGetInputSessionStatus()
 	return InputSessionStatus{r0_0, r0_1, r0_2, r0_3, r0_4, r0_5, r0_6, r0_7, r0_8}
 }
-
-var ixgenMonitorHandles = make(map[any]*Monitor)
-
 func (p *Monitor) XgoNative() any {
 	if p == nil {
-		return XgoNilMonitor()
+		return XgoHandleMonitor(nil, nil)
 	}
 	return p.native
 }
 func (p *Monitor) XgoAttach(v any) {
-	if prev := ixgenMonitorHandles[v]; prev != nil && prev != p {
+	if p == nil {
+		panic("nil Monitor receiver")
+	}
+	if XgoHandleMonitor(p, v).(*Monitor) != p {
 		panic("duplicate Monitor handle")
-	}
-	if p.native != nil && ixgenMonitorHandles[p.native] == p {
-		delete(ixgenMonitorHandles, p.native)
-	}
-	p.native = v
-	if v != nil {
-		ixgenMonitorHandles[v] = p
 	}
 }
 func ixgenWrapMonitor(h any) *Monitor {
 	if h == nil {
 		return nil
 	}
-	if p := ixgenMonitorHandles[h]; p != nil {
-		return p
-	}
-	p := new(Monitor)
-	p.XgoAttach(h)
-	return p
+	return XgoHandleMonitor((*Monitor)(nil), h).(*Monitor)
 }
 
 func ixgenWrapWidget(v any) Widget {

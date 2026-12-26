@@ -9,7 +9,7 @@ require (
 	github.com/goplus/mod v0.22.1 // indirect
 	github.com/goplus/spbase v0.1.1 // indirect
 	github.com/goplus/xgo v1.8.0 // indirect
-	github.com/joeykchen/ixgo2 v0.0.0-20261220012408-fcc251864514 // indirect
+	github.com/joeykchen/ixgo2 v0.0.0-20261226010012-f8bd06461b45 // indirect
 	github.com/qiniu/x v1.19.3 // indirect
 	github.com/visualfc/gid v0.3.6 // indirect
 	golang.org/x/image v0.23.0 // indirect
