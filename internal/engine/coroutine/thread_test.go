@@ -19,6 +19,7 @@ package coroutine
 import (
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -104,34 +105,23 @@ func TestShouldYield(t *testing.T) {
 		}
 	})
 
-	t.Run("start budget", func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		thread := New(nil).newThread("warp")
 		thread.SetWarp(true)
-		if thread.ShouldYield(time.Hour) {
+		if thread.ShouldYield(time.Minute) {
 			t.Fatal("first warp loop edge yielded before starting its budget")
 		}
-		if thread.warpStart.Load() == 0 {
-			t.Fatal("first warp loop edge did not start its budget")
+		startedAt := thread.warpStart.Load()
+		if startedAt <= 0 {
+			t.Fatal("warp budget did not start on the scheduler's first tick")
 		}
-	})
 
-	t.Run("within budget", func(t *testing.T) {
-		thread := New(nil).newThread("warp")
-		thread.SetWarp(true)
-		startedAt := time.Now().Add(-time.Minute).UnixNano()
-		thread.warpStart.Store(startedAt)
-		if thread.ShouldYield(time.Hour) {
-			t.Fatal("warp loop yielded before exhausting its budget")
+		time.Sleep(time.Minute)
+		if thread.ShouldYield(time.Minute) || thread.warpStart.Load() != startedAt {
+			t.Fatal("warp budget reset at the exact boundary")
 		}
-		if got := thread.warpStart.Load(); got != startedAt {
-			t.Fatalf("warp loop changed its budget start to %d, want %d", got, startedAt)
-		}
-	})
 
-	t.Run("exhausted budget", func(t *testing.T) {
-		thread := New(nil).newThread("warp")
-		thread.SetWarp(true)
-		thread.warpStart.Store(time.Now().Add(-time.Hour).UnixNano())
+		time.Sleep(time.Nanosecond)
 		if !thread.ShouldYield(time.Minute) {
 			t.Fatal("warp loop did not yield after exhausting its budget")
 		}

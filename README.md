@@ -7,6 +7,37 @@ spx - A Scratch Compatible 2D Game Engine
 [![Language](https://img.shields.io/badge/language-XGo-blue.svg)](https://github.com/goplus/xgo)
 [![Scratch diff](https://img.shields.io/badge/compare-Scratch-green.svg)](https://github.com/xushiwei/goplus-spx-vs-scratch/blob/main/scratch-vs-spx-v1.0.0-beta3.pdf)
 
+## Run with ixgo2
+
+SPX pins [ixgo2](https://github.com/joeykchen/ixgo2) in `go.mod`.
+To test local changes, set `IXGO2_ROOT` to your ixgo2 checkout for the CLI,
+binding generator and desktop and Web build scripts. Direct Go commands
+use your workspace or `go.mod`.
+Use Go 1.26 and the
+[matching SPX runtimes](internal/release/runtime.lock.json). Web export also
+requires Node.js 22 or newer. Run these commands from the SPX repository.
+
+```sh
+go build -o bin/spx ./cmd/spx
+PATH="$PWD/bin:$PATH" spx run --path ./tutorial/01-Weather
+```
+
+The CLI builds each host on first use. Desktop and Web previews read the
+original project scripts through the [SPX compiler](pkg/ispx/compiler).
+On the Web, the browser compiles the scripts when it loads the project.
+
+```sh
+PATH="$PWD/bin:$PATH" spx run --mode web --path ./tutorial/01-Weather
+```
+
+The preview opens in your browser on a free loopback port. Press Ctrl+C to
+stop the server and remove the temporary site. Use `--headless` to print
+the URL without launching a browser. For a static export, add `-o DIR`
+with a new or empty directory outside the project. The site includes
+readable scripts and assets. For copy-only staging, prebuild the shared Wasm
+with `./tools/ixgo2/build.sh` and use `--mode builder -o DIR`.
+See the [SPX host guide](pkg/ispx/README.md) for tests.
+
 ## How to build
 
 Install Git, Make, Go, and the XGo CLI. Keep `xgo` on `PATH`. Windows

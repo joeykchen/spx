@@ -39,13 +39,31 @@ func SetRunWithoutScreenRefresh(enabled bool) (previous bool) {
 
 // Warp runs call in warp mode and restores the previous mode afterward.
 func Warp(call func()) {
-	engine.RunWithoutScreenRefresh(call)
+	if call == nil {
+		return
+	}
+	previous := SetRunWithoutScreenRefresh(true)
+	defer SetRunWithoutScreenRefresh(previous)
+	call()
 }
 
 // Procedure runs call at a Scratch custom-procedure boundary.
 // A stop-this-script signal exits the procedure and resumes its caller.
 func Procedure(call func()) {
-	engine.RunStopThisScript(call)
+	if call == nil {
+		return
+	}
+	// With GODEBUG=panicnil=1 a nil recovery can still be a panic.
+	returned := false
+	defer func() {
+		if !returned {
+			if v := recover(); !engine.IsStopThisScriptError(v) {
+				panic(v)
+			}
+		}
+	}()
+	call()
+	returned = true
 }
 
 // Scheduling.
@@ -68,26 +86,43 @@ func Sched() int {
 }
 
 func Forever(call func()) {
-	coreruntime.Forever(call, engine.NewControlFlowWaiter())
+	if call == nil {
+		return
+	}
+	for {
+		call()
+		engine.YieldLoop()
+	}
 }
 
 func Repeat(times int, call func()) {
-	coreruntime.Repeat(times, call, engine.NewControlFlowWaiter())
+	if call == nil {
+		return
+	}
+	for range times {
+		call()
+		engine.YieldLoop()
+	}
 }
 
 // The __xgo_autoclosure_ prefix preserves XGo's command-style condition syntax.
 func RepeatUntil(__xgo_autoclosure_condition func() bool, call func()) {
-	coreruntime.RepeatUntil(__xgo_autoclosure_condition, call, engine.NewControlFlowWaiter())
+	if call == nil || __xgo_autoclosure_condition == nil {
+		return
+	}
+	for !__xgo_autoclosure_condition() {
+		call()
+		engine.YieldLoop()
+	}
 }
 
 func WaitUntil(__xgo_autoclosure_condition func() bool) {
-	coreruntime.WaitUntil(__xgo_autoclosure_condition, engine.NewControlFlowWaiter())
-}
-
-// Stop stops scripts selected by kind.
-// Explicit receivers support interpreted direct calls.
-func (p *Game) Stop(kind StopKind) {
-	p.scriptEventBindings.Stop(kind)
+	if __xgo_autoclosure_condition == nil {
+		return
+	}
+	for !__xgo_autoclosure_condition() {
+		engine.YieldLoop()
+	}
 }
 
 // stopAllResources removes clones and resets effects and audio.
@@ -112,17 +147,12 @@ func (p *Game) stopAllResources() {
 }
 
 // Stop stops scripts selected by kind.
-func (p *SpriteImpl) Stop(kind StopKind) {
-	p.scriptEventBindings.Stop(kind)
-}
-
 func (p *scriptEventBindings) Stop(kind StopKind) {
 	// Preserve nil-receiver behavior for ThisScript.
 	owner := p.owner
 	if kind == ThisScript {
 		// Procedure handles this signal without stopping its caller.
-		scheduler.StopThisScript()
-		return
+		panic(coroutine.ErrStopThisScript)
 	}
 	filter, stopCaller := coreevent.ResolveStop(kind, owner, isSprite, isGame)
 	if filter == nil {

@@ -40,6 +40,8 @@ func ToString(v any) string {
 	switch v := v.(type) {
 	case nil:
 		return ""
+	case string:
+		return v
 	case float64:
 		return formatNumber(v)
 	default:

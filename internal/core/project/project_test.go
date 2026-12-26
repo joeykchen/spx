@@ -82,7 +82,7 @@ func TestDirectoryResourceNamesUsePOSIXSegments(t *testing.T) {
 }
 
 func TestDirectoryResourceNamesRejectInvalidSegments(t *testing.T) {
-	for _, name := range []string{"", ".", "..", "a/b", "bad\x00name"} {
+	for _, name := range []string{"", ".", "..", "a/b", "tmp/../Bell", "bad\x00name"} {
 		if _, err := LoadSpriteConfig(panicPathDir{}, name); err == nil {
 			t.Errorf("LoadSpriteConfig(%q) accepted an invalid path segment", name)
 		}

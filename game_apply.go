@@ -27,11 +27,7 @@ import (
 )
 
 func (p *Game) applySpriteFields(gamer reflect.Value, plan *projectPlan) {
-	for i := range gamer.NumField() {
-		name, sprite := p.allocSpriteField(gamer, i)
-		if sprite == nil {
-			continue
-		}
+	for name, sprite := range coreproject.Fields(p.objects, gamer) {
 		prepared := plan.sprites[name]
 		p.loadPreparedSprite(sprite, name, gamer, &prepared)
 	}
@@ -59,9 +55,7 @@ func (p *Game) applySpritePrototype(name string, gamer reflect.Value, plan *proj
 
 // The plan validates the layout and owner before application allocates live sprites.
 func (p *Game) loadPreparedSprite(sprite Sprite, name string, gamer reflect.Value, prepared *spritePlan) {
-	vSpr := reflect.ValueOf(sprite).Elem()
-	vSpr.SetZero()
-	coreproject.WritableField(vSpr.Field(spriteOwnerField)).Set(gamer.Addr())
+	vSpr := coreproject.BindOwner(sprite, gamer, prepared.baseField, spriteOwnerField)
 	base := prepared.base(vSpr)
 	// Paths in config are already normalized by coreproject.LoadSpriteConfig.
 	config := &prepared.config
@@ -168,37 +162,32 @@ func (p *Game) applyStageEntries(gamer reflect.Value, plan *projectPlan) []Sprit
 	sprites := make([]Sprite, 0, len(plan.stage))
 	for layer, entry := range plan.stage {
 		switch entry.kind {
-		case "prototype":
-			prototype := p.applySpritePrototype(entry.prototype, gamer, plan)
-			spr := spriteOf(prototype)
-			spr.setLayer(layer + firstSpriteLayer)
-			p.scene.add(spr)
-			sprites = append(sprites, prototype)
-		case "sprite":
-			field := coreproject.WritableField(gamer.Field(entry.sprite.field))
-			sp := stageSpriteValue(field).(Sprite)
+		case "prototype", "sprite":
+			var sp Sprite
+			if entry.kind == "prototype" {
+				sp = p.applySpritePrototype(entry.sprite.Class, gamer, plan)
+			} else {
+				sp = entry.sprite.Field(gamer).(Sprite)
+			}
 			dest := spriteOf(sp)
-			applySpriteOverrides(dest, entry.sprite.properties[0])
+			if len(entry.sprite.properties) != 0 {
+				applySpriteOverrides(dest, entry.sprite.properties[0])
+			}
+			if entry.kind == "prototype" {
+				dest.setLayer(layer + firstSpriteLayer)
+			}
 			p.scene.add(dest)
 			sprites = append(sprites, sp)
 		case "sprites":
-			field := coreproject.WritableField(gamer.Field(entry.sprite.field))
-			items := reflect.MakeSlice(field.Type(), len(entry.sprite.properties), len(entry.sprite.properties))
 			var prototype Sprite
 			if len(entry.sprite.properties) != 0 {
-				prototype = p.applySpritePrototype(entry.prototype, gamer, plan)
+				prototype = p.applySpritePrototype(entry.sprite.Class, gamer, plan)
 			}
-			for i, properties := range entry.sprite.properties {
-				item := items.Index(i)
-				if item.Kind() == reflect.Pointer {
-					item.Set(reflect.New(entry.sprite.typ))
-					item = item.Elem()
-				}
-				dest, sp := instantiateStageSprite(item, prototype, properties)
+			sprites = coreproject.AppendGroup(entry.sprite.ObjectTarget, gamer, sprites, len(entry.sprite.properties), func(item reflect.Value, i int) Sprite {
+				dest, sp := instantiateStageSprite(item, prototype, entry.sprite.properties[i])
 				p.scene.add(dest)
-				sprites = append(sprites, sp)
-			}
-			field.Set(items)
+				return sp
+			})
 		case "stageMonitor", "monitor":
 			monitor, err := newMonitor(gamer, entry.monitor)
 			if err != nil {

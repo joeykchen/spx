@@ -23,6 +23,10 @@ import (
 )
 
 const (
+	// InterpreterTags selects the runtime used by the source preview.
+	// SPX does not enable recursive memoization when compiling projects.
+	InterpreterTags = "ixgo2_noreflect,ixgo2_nomemo"
+
 	Normal      = "normal"
 	Minigame    = "minigame"
 	Miniprogram = "miniprogram"

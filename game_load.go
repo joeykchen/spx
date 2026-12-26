@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 
 	spxfs "github.com/goplus/spx/v4/fs"
@@ -119,6 +120,11 @@ func (p *Game) applySystemSettings(settings coreproject.SystemSettings) {
 
 func parseCommandLineFlags(conf *Config) {
 	f := flag.CommandLine
+	// A single WebAssembly instance may run many Builder projects. The flags
+	// are declared per project, so do not register them on the shared FlagSet.
+	if runtime.GOOS == "js" {
+		f = flag.NewFlagSet("spx", flag.ContinueOnError)
+	}
 	effects, err := coreproject.ParseCommandLineFlags(f, os.Args[1:], conf)
 	if err != nil {
 		engine.Panic(err)

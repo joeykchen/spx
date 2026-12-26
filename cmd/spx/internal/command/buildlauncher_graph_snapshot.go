@@ -54,9 +54,10 @@ type launcherFileIdentity struct {
 }
 
 type launcherGraphIdentity struct {
-	module    launcherModuleIdentity
-	selection string
-	files     []launcherFileIdentity
+	module      launcherModuleIdentity
+	selection   string
+	interpreter launcherInterpreter
+	files       []launcherFileIdentity
 }
 
 type launcherGraphVerifier struct {
@@ -69,7 +70,7 @@ func (v launcherGraphVerifier) verify(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if current.module != v.expected.module || current.selection != v.expected.selection {
+	if current.module != v.expected.module || current.selection != v.expected.selection || current.interpreter != v.expected.interpreter {
 		return fmt.Errorf("module selection changed")
 	}
 	if !reflect.DeepEqual(current.files, v.expected.files) {
@@ -98,7 +99,7 @@ func resolveLauncherGraph(ctx context.Context, query launcherGraphQuery) (listed
 }
 
 func snapshotLauncherGraph(ctx context.Context, query launcherGraphQuery) (launcherGraphIdentity, listedModule, error) {
-	module, err := queryListedModule(ctx, query)
+	module, err := queryListedModule(ctx, query, spxModulePath)
 	if err != nil {
 		return launcherGraphIdentity{}, listedModule{}, err
 	}
@@ -127,9 +128,21 @@ func snapshotLauncherGraph(ctx context.Context, query launcherGraphQuery) (launc
 	if localGoMod != "" {
 		files = append(files, localGoMod)
 	}
-	selection := ""
+	var selection string
+	var interpreter launcherInterpreter
 	if !vendorGraph {
-		selection, err = queryModuleSelection(ctx, query)
+		interpreter, err = query.localInterpreter(ctx, moduleIdentity)
+		if err != nil {
+			return launcherGraphIdentity{}, listedModule{}, err
+		}
+		if interpreter.dir != "" {
+			files = append(files, filepath.Join(interpreter.dir, "go.mod"))
+		}
+		err = query.withInterpreter(interpreter, func(effective launcherGraphQuery) error {
+			var listErr error
+			selection, listErr = queryModuleSelection(ctx, effective)
+			return listErr
+		})
 		if err != nil {
 			return launcherGraphIdentity{}, listedModule{}, err
 		}
@@ -138,7 +151,7 @@ func snapshotLauncherGraph(ctx context.Context, query launcherGraphQuery) (launc
 	if err != nil {
 		return launcherGraphIdentity{}, listedModule{}, err
 	}
-	return launcherGraphIdentity{module: moduleIdentity, selection: selection, files: fileIdentity}, module, nil
+	return launcherGraphIdentity{module: moduleIdentity, selection: selection, files: fileIdentity, interpreter: interpreter}, module, nil
 }
 
 func launcherVendorModulesFile(query launcherGraphQuery) (string, bool) {
@@ -181,9 +194,15 @@ func queryModuleSelection(ctx context.Context, query launcherGraphQuery) (string
 	return hex.EncodeToString(digest[:]), nil
 }
 
-func queryListedModule(ctx context.Context, query launcherGraphQuery) (listedModule, error) {
+func queryListedModule(ctx context.Context, query launcherGraphQuery, path string) (listedModule, error) {
 	args := append([]string{"list", "-m", "-json"}, query.graphFlags...)
-	args = append(args, spxModulePath)
+	// Discovery must not rewrite the original module, even with GOFLAGS=-mod=mod.
+	for i, arg := range args {
+		if path == spxModulePath && strings.TrimLeft(arg, "-") == "mod=mod" {
+			args[i] = "-mod=readonly"
+		}
+	}
+	args = append(args, path)
 	var stderr bytes.Buffer
 	command := exec.CommandContext(ctx, query.goCommand, args...)
 	command.Dir, command.Env, command.Stderr = query.workDir, query.env, &stderr
@@ -198,8 +217,8 @@ func queryListedModule(ctx context.Context, query launcherGraphQuery) (listedMod
 	if err := json.Unmarshal(output, &module); err != nil {
 		return listedModule{}, fmt.Errorf("decode go list module: %w", err)
 	}
-	if module.Path != spxModulePath {
-		return listedModule{}, fmt.Errorf("go list returned module %q, want %q", module.Path, spxModulePath)
+	if module.Path != path {
+		return listedModule{}, fmt.Errorf("go list returned module %q, want %q", module.Path, path)
 	}
 	return module, nil
 }

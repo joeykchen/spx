@@ -41,7 +41,8 @@ type threadImpl struct {
 	manager      *Scheduler // Immutable scheduler ownership, including after completion.
 	id           int64
 	name         string
-	externalWait bool // Set before registration, inherited only by synchronous children.
+	externalWait bool   // Set before registration, inherited only by synchronous children.
+	goroutineID  uint64 // Immutable after publication through Scheduler.current.
 
 	// Active handler restarts inherit this position without changing identity.
 	resumeOrder int64
@@ -158,7 +159,8 @@ func (th Thread) ShouldYield(budget time.Duration) bool {
 		return true
 	}
 
-	now := time.Now().UnixNano()
+	// Keep monotonic nanoseconds in one atomic word. Zero means no active budget.
+	now := time.Since(th.manager.warpEpoch).Nanoseconds() + 1
 	startedAt := th.warpStart.Load()
 	if startedAt == 0 {
 		th.warpStart.Store(now)
@@ -174,12 +176,21 @@ func (th Thread) ShouldYield(budget time.Duration) bool {
 
 // IsSchedTimeout reports whether ms has elapsed in the current scheduler frame.
 func (th Thread) IsSchedTimeout(ms float64) bool {
+	return th.schedTimeout(time.Duration(ms) * time.Millisecond)
+}
+
+// LoopBudgetExpired applies the script round budget to code without a loop yield.
+func (th Thread) LoopBudgetExpired() bool {
+	return th.schedTimeout(loopWorkBudget)
+}
+
+func (th Thread) schedTimeout(limit time.Duration) bool {
 	frame := clock.Frame()
 	if th.schedFrame < frame {
 		th.schedFrame = frame
 		th.schedTimestamp = time.Now()
 	}
-	return time.Since(th.schedTimestamp) > time.Duration(ms)*time.Millisecond
+	return time.Since(th.schedTimestamp) > limit
 }
 
 // BeginMain tracks this Main's start time and returns a function to restore the previous one.

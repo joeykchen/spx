@@ -121,15 +121,6 @@ func SetRunWithoutScreenRefresh(enabled bool) (previous bool) {
 	return false
 }
 
-func RunWithoutScreenRefresh(call func()) {
-	if call == nil {
-		return
-	}
-	previous := SetRunWithoutScreenRefresh(true)
-	defer SetRunWithoutScreenRefresh(previous)
-	call()
-}
-
 func ShouldWaitNextFrame() bool {
 	if thread := scheduler.Caller(); thread != nil {
 		return thread.ShouldYield(warpBudget)
@@ -137,20 +128,39 @@ func ShouldWaitNextFrame() bool {
 	return true
 }
 
-// NewControlFlowWaiter caches the calling thread for generated loop yields.
-func NewControlFlowWaiter() func() {
+// YieldLoop yields the calling coroutine at a loop edge unless warp mode allows it to continue.
+func YieldLoop() {
+	current := scheduler
+	if thread := current.Caller(); thread != nil {
+		yieldLoop(current, thread)
+		return
+	}
+	WaitNextFrameIfNeeded()
+}
+
+// CheckScriptBudget polls a retained callback between instruction batches.
+// A poll must not split a loop body just because it took many instructions.
+// Scripts without explicit waits still yield once their time budget expires.
+func CheckScriptBudget() bool {
 	current := scheduler
 	thread := current.Caller()
 	if thread == nil {
-		return func() { WaitNextFrameIfNeeded() }
+		return false
 	}
+	if thread.Stopped() {
+		panic(coroutine.ErrAbortThread)
+	}
+	if thread.Warp() || thread.LoopBudgetExpired() {
+		yieldLoop(current, thread)
+	}
+	return true
+}
 
-	return func() {
-		if !thread.Warp() {
-			current.YieldLoopFor(thread)
-		} else if thread.ShouldYield(warpBudget) {
-			current.WaitNextFrameFor(thread)
-		}
+func yieldLoop(current *coroutine.Scheduler, thread coroutine.Thread) {
+	if !thread.Warp() {
+		current.YieldLoopFor(thread)
+	} else if thread.ShouldYield(warpBudget) {
+		current.WaitNextFrameFor(thread)
 	}
 }
 
@@ -165,24 +175,9 @@ func IsAbortThreadError(err any) bool {
 	return err == coroutine.ErrAbortThread
 }
 
-// RunStopThisScript consumes stop-this-script signals at a procedure boundary.
-func RunStopThisScript(call func()) {
-	if call == nil {
-		return
-	}
-
-	panicked := true
-	defer func() {
-		recovered := recover()
-		if !panicked {
-			return
-		}
-		if recovered != coroutine.ErrStopThisScript {
-			panic(recovered)
-		}
-	}()
-	call()
-	panicked = false
+// IsStopThisScriptError identifies the signal caught by a procedure boundary.
+func IsStopThisScriptError(err any) bool {
+	return err == coroutine.ErrStopThisScript
 }
 
 func resolveOwner(owner any) any {

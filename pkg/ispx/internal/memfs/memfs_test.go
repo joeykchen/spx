@@ -105,6 +105,7 @@ func TestFilesystemPathErrors(t *testing.T) {
 
 func TestFSReadDirEntries(t *testing.T) {
 	fsys := FS{
+		"": nil, "/ignored": nil,
 		"a.txt": []byte("a"), "b.txt": []byte("bb"),
 		"subdir/c.txt": []byte("ccc"), "subdir/d.txt": []byte("dddd"),
 		"subdir/sub/e.txt": []byte("eeeee"),
@@ -140,13 +141,17 @@ func TestFSReadDirEntries(t *testing.T) {
 	}
 }
 
-func TestReadDirIgnoresEmptyNamesAndPrefersDirectoryEntries(t *testing.T) {
-	fsys := FS{
-		"": nil, "/ignored": nil, "shared": []byte("file"), "shared/child": nil,
+func TestValidate(t *testing.T) {
+	files := FS{"shared": nil, "shared-data/child": nil, "assets/res:image.png": nil}
+	if err := files.Validate(); err != nil {
+		t.Fatal(err)
 	}
-	entries, err := fsys.ReadDir(".")
-	if err != nil || len(entries) != 1 || entries[0].Name() != "shared" || !entries[0].IsDir() {
-		t.Fatalf("directory entries = %v, %v; want only shared directory", entries, err)
+	for _, name := range []string{".", "shared/child", "shared/sub/child", "assets/res:image.png/child"} {
+		files[name] = nil
+		if err := files.Validate(); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("accepted conflicting file %q: %v", name, err)
+		}
+		delete(files, name)
 	}
 }
 
@@ -245,6 +250,9 @@ func TestDirReadDir(t *testing.T) {
 			file := openTestFile(t, fsys, "subdir").(fs.ReadDirFile)
 			for _, read := range tt.reads {
 				entries, err := file.ReadDir(read.count)
+				if len(entries) > 0 && cap(entries) > len(entries) {
+					t.Fatal("directory page exposes unread entries")
+				}
 				names := make([]string, len(entries))
 				for i, entry := range entries {
 					names[i] = entry.Name()
