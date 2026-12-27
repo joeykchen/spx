@@ -111,7 +111,8 @@ func (p *scriptEventBindings) Stop(kind StopKind) {
 	owner := p.owner
 	if kind == ThisScript {
 		// Procedure handles this signal without stopping its caller.
-		panic(coroutine.ErrStopThisScript)
+		scheduler.StopThisScript()
+		return
 	}
 	filter, stopCaller := coreevent.ResolveStop(kind, owner, isSprite, isGame)
 	if filter == nil {
