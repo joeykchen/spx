@@ -919,10 +919,19 @@ func ixgenContract(name string) string {
 }
 
 // NewHost returns an independent bytecode host for this script target.
-// Set Entries to the entry points in the published program.
+// Inspect and Load use the generated launch set unless Entries is set.
 func NewHost() ixgo2.PublicationHost {
-	h := ixgo2.PublicationHost{Bindings: Bindings(), Target: "js/wasm", DefaultContract: ixgenContract}
+	h := ixgo2.PublicationHost{Bindings: Bindings(), Target: "js/wasm", DefaultContract: ixgenContract, DefaultEntries: EntryPoints}
 	h.Options.ScopedExits = ScopedExits(h.Bindings)
+	return h
+}
+
+// NewReleaseHost returns a publication host with its entry points installed.
+// The generated bindings, contracts, target and scoped exits are shared with
+// NewHost. Entries are copied so callers may reuse or change their slice.
+func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
+	h := NewHost()
+	h.Entries = append([]string(nil), entries...)
 	return h
 }
 func resolveProject(v any) *spx.Game     { return &v.(*classes.Game).Game }

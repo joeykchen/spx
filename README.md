@@ -9,6 +9,10 @@ spx - A Scratch Compatible 2D Game Engine
 
 ## Run with ixgo2
 
+An embedded host can call `ispx.Run(dir)` with a trusted project filesystem.
+The [host guide](pkg/ispx/README.md) covers engine startup, source editing and
+standalone bytecode players.
+
 SPX pins [ixgo2](https://github.com/joeykchen/ixgo2) in `go.mod`.
 To test local changes, set `IXGO2_ROOT` to your ixgo2 checkout for the CLI,
 binding generator and desktop and Web build scripts. Direct Go commands

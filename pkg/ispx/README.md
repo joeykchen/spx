@@ -1,6 +1,27 @@
 # 在 SPX 中使用 ixgo2
 
-[ixgo2](https://github.com/joeykchen/ixgo2) 提供 XGo 前端和解释器。本包负责 SPX 的类型、事件、协程和资源。桌面与 Web 预览直接读取项目脚本，统一通过 `compiler.Compile` 和 `xgo.Host.Compile` 编译到 ixgo2 通用解释器。
+[ixgo2](https://github.com/joeykchen/ixgo2) 提供 XGo 前端和解释器。本包负责 SPX 的类型、事件、协程和资源。桌面与 Web 预览共用 SPX 的项目选源、脚本编译和运行配置。
+
+## 在 Go 中直接运行
+
+已有引擎环境的宿主或运行普通 XGo 脚本的工具，只需传入可信的项目文件系统。
+
+```go
+import (
+    "io/fs"
+    "github.com/goplus/spx/v4/pkg/ispx"
+)
+
+func run(dir fs.FS) (int, error) {
+    return ispx.Run(dir)
+}
+```
+
+`ispx.Run` 先调用 `ispx.Open`，成功后挂载资源并在新实例中初始化和启动。初始化或主函数调用 `os.Exit(n)` 时返回 `n, nil`。只调用 `Open` 可以拿到可复用的程序，不执行脚本，也不替换资源。资源挂载在进程内共享，请串行运行项目，并在引擎使用资源期间保持文件系统可用。
+
+目录中有 `program.ixb.json` 时必须同时提供匹配的 `program.ixb` 和资源。只有镜像时按旧版字节码加载。两者都不存在时编译源码。任何发布文件损坏都会报错，旁边的源码不会被执行。需要始终使用最新源码时调用 `compiler.Open`。只接受带清单的发布包时调用 `(player.ReleaseHost{}).Open(dir)`，见[宿主入口](#选择宿主入口)。
+
+根包支持两种输入，会链接编译器。纯播放器只导入 `pkg/ispx/runtime`。图形项目仍需由桌面或 Web 宿主启动匹配的引擎。
 
 ## 运行桌面项目
 
@@ -81,24 +102,24 @@ GOOS=js GOARCH=wasm go -C cmd/ispx build -o /tmp/ispx.wasm ./runtime
 ```go
 import (
     "github.com/goplus/spx/v4/pkg/ispx/compiler"
-    ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+    player "github.com/goplus/spx/v4/pkg/ispx/runtime"
 )
 ```
 
 | 场景 | 从源码编译 | 加载字节码 |
 | --- | --- | --- |
-| 项目目录 `fs.FS` | `compiler.Open(dir, opts...)` | `ispx.Open(dir, register...)` 有清单时核对镜像和资源 |
-| 内存中的项目 | `compiler.Compile(files, opts...)` | `ispx.LoadBytecode(data, register...)` |
-| [桌面宿主](native/run.go) | `native.Main(compiler.Open, opts...)` | `native.Main(ispx.Open, register...)` |
+| 项目目录 `fs.FS` | `compiler.Open(dir, opts...)` | `player.Open(dir, register...)` 有清单时核对镜像和资源 |
+| 内存中的项目 | `compiler.Compile(files, opts...)` | `player.LoadBytecode(data, register...)` |
+| [桌面宿主](native/run.go) | `native.Main(compiler.Open, opts...)` | `native.Main(player.Open, register...)` |
 | [Web 宿主](web/preview.go) | `web.Init(compiler.New(opts...).Compile)` | `web.Init(web.Bytecode(register...))` |
 
-两种方式都返回 `*ispx.Program`。用 `p.RunMain()` 启动项目，或用 `p.Instantiate()` 创建游戏对象。自定义宿主需要挂载资源时调用 `ispx.RegisterResources`。用 `compiler.MarshalBytecode(p)` 导出可发布的字节码。
+编译或加载成功后可以复用 `*player.Program`。用 `p.RunMain()` 启动项目，或用 `p.Instantiate()` 创建游戏对象。桌面游戏可在主函数返回后继续处理事件。Web 预览调用 `p.RunSession()`，在主函数返回或初始化失败后停用旧实例的回调。自定义宿主需要挂载资源时调用 `player.RegisterResources`。用 `compiler.MarshalBytecode(p)` 导出可发布的字节码。
 
-桌面端在仓库根目录执行 `./cmd/ispxnative/build.sh` 构建源码宿主，加 `--runtime` 构建字节码宿主。自行处理退出码时使用 `native.Run(env, compiler.Open, opts...)` 或 `native.Run(env, ispx.Open, register...)`，在同一进程内串行启动项目。
+桌面端在仓库根目录执行 `./cmd/ispxnative/build.sh` 构建源码宿主，加 `--runtime` 构建字节码宿主。自行处理退出码时使用 `native.Run(env, compiler.Open, opts...)` 或 `native.Run(env, player.Open, register...)`，在同一进程内串行启动项目。
 
-导入包不会注册 JavaScript 全局函数。`web.Init` 显式发布 `ispx_build`、`ispx_start`、`ispx_stop` 和输入会话函数，Go 侧通过 `web.Build`、`web.Run` 和 `web.Shutdown` 管理。[Builder 宿主](web/bridge_js.go) 将 `web.Init` 换成 `web.InitBuilder`，额外注册 `xbuilder_set_username` 并设置 `ixgo2Runtime`。初始化一次后保持 Wasm 入口运行。
+导入包不会注册 JavaScript 全局函数。`web.Init` 显式发布 `ispx_build`、`ispx_start`、`ispx_stop` 和输入会话函数，Go 侧通过 `web.Build`、`web.Run` 和 `web.Shutdown` 管理。[Builder 宿主](web/bridge_js.go) 将 `web.Init` 换成 `web.InitBuilder`，额外注册 `xbuilder_set_username` 并设置 `ixgo2Runtime`。独立入口直接调用 `web.Main(compiler.New().Compile)` 或 `web.Main(web.Bytecode())`，它会完成 Builder 初始化并保持 Wasm 入口运行。
 
-通用宿主的 `ispx.Open` 和 `web.Bytecode` 兼容没有清单的旧镜像。要求完整发布目录时用 `(ispx.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(ispx.ReleaseHost{}).Load(data, sidecar)`。`ispx.LoadBytecode` 保留原始镜像加载功能。
+通用宿主的 `player.Open` 和 `web.Bytecode` 兼容没有清单的旧镜像。要求完整发布目录时用 `(player.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(player.ReleaseHost{}).Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
 
 ### 每局独立的输出
 
@@ -112,7 +133,7 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 这里的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。开启后，`print`、`println` 和 `fmt.Print` 系列写到实例标准输出，显式替换的格式化函数仍优先。结构化 panic 日志依次使用 `PanicOutput`、`Stderr`、开启上述选项后的 `Stdout` 和 SPX 默认日志。
 
-设置 `InstanceConfig.Env` 或 `InstanceConfig.LookupEnv` 后，脚本的 `os.Getenv` 和 `os.LookupEnv` 先查询实例私有变量，缺失时才调用后备查询函数。仅接管 `os.Getenv` 时，可用 `InstanceConfig.Getenv`。旧的 `Program.Getenv` 会覆盖这项配置，显式注册的同名函数优先级最高。未设置任何环境选项时，`os.Getenv` 仍返回空串。
+设置 `InstanceConfig.Env` 或 `InstanceConfig.LookupEnv` 后，脚本的 `os.Getenv` 和 `os.LookupEnv` 先查询实例私有变量，缺失时才调用后备查询函数。仅接管 `os.Getenv` 时，可用 `InstanceConfig.Getenv`。旧的 `Program.Getenv` 会覆盖这项配置，显式注册的同名函数优先级最高。未设置任何环境选项时，直接运行程序的 `os.Getenv` 返回空串。桌面和 Web 启动器默认使用进程的 `os.Getenv`，会保留加载器指定的环境和观察钩子。
 
 原生脚本挂起后可在不同线程或锁深度下恢复和取消。请串行操作同一实例，丢弃挂起的调用前执行 `Cancel`。可重入宿主函数可能运行在独立 goroutine 上，涉及引擎线程的操作仍需派发到主线程。
 
@@ -120,7 +141,7 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 `compiler.ReadFiles(dir)` 按默认宿主的 `gox.mod` 筛选源码。扩展新增类文件后缀时，请用 `compiler.Open(dir, opts...)`，让宿主先应用选项再读取目录。
 
-只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `ispx.Registration` 是 `func(ixgo2.Bindings)` 的别名。使用 `compiler.WithHost` 可以定制底层 XGo 宿主。选项按传入顺序生效。
+只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `player.Registration` 是 `func(ixgo2.Bindings)` 的别名。使用 `compiler.WithHost` 可以定制底层 XGo 宿主。选项按传入顺序生效。
 
 需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。假设生成的包名为 `ext`，下例在舞台和精灵脚本中引入 `extra`。普通 XGo 源文件仍需显式导入。
 
@@ -129,16 +150,16 @@ opt := compiler.WithExtensionSpec(ext.ExtensionSpec(), "extra")
 program, err := compiler.Open(dir, opt)
 ```
 
-`WithExtensionSpec` 会从生成的扩展清单读取包路径、声明和绑定，并在冲突时保持宿主不变。需要覆盖已有实现时可用 `WithExtension` 和 `Register`。`RegisterChecked` 仍保留给直接操作 `xgo.Host` 的调用方。离线编译器和字节码宿主应使用相同的扩展和传参规则。播放器只需引入扩展的 `runtime` 子包。
-
-发布端可直接把同一份生成规格交给 `ReleaseHost`，运行时会自动合并绑定、契约和作用域退出规则。`Extensions` 仍可用于显式填写 sidecar 版本，省略时会从规格的包路径推导。
+`WithExtensionSpec` 会从生成的扩展清单读取包路径、声明和绑定，并在冲突时保持宿主不变。需要覆盖已有实现时可用 `WithExtension` 和 `Register`。`RegisterChecked` 仍保留给直接操作 `xgo.Host` 的调用方。离线编译器和字节码宿主应使用相同的扩展和传参规则。播放器只需引入扩展的 `runtime` 子包，以下用 `extRuntime` 表示。
 
 ```go
-host := ispx.ReleaseHost{ExtensionSpecs: []ixgo2.ExtensionSpec{ext.ExtensionSpec()}}
+host := player.NewReleaseHost(extRuntime.ExtensionSpec())
 program, err := host.Open(dir)
 ```
 
-旧的 `Registrations` 和 `Contracts` 字段继续兼容手写适配器。无 sidecar 的旧镜像也通过同一 `ReleaseHost` 加载路径。
+发布时用 `host.Inspect(data, nil)` 从最终镜像确定启动入口。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
+
+也可直接填写 `ReleaseHost.ExtensionSpecs`。手写适配器继续使用 `Extensions`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的旧镜像可用 `host.LoadBytecode(data)` 加载。
 
 `Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 

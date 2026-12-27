@@ -4,14 +4,61 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
 
+	project "github.com/goplus/spx/v4/pkg/ispx"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
+
+func TestRunPublishedProject(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "assets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("assets/file", "ready")
+	write("main.xgo", "import \"os\"\nfunc init(){os.Exit(23)}\nfunc main(){panic(1)}")
+	out := outputs{image: filepath.Join(dir, "program.ixb"), manifest: filepath.Join(dir, "program.ixb.json")}
+	if err := out.build(dir, ispx.ReleaseHost{}); err != nil {
+		t.Fatal(err)
+	}
+	write("main.xgo", "import \"os\"\nos.Exit(99)")
+	if code, err := project.Run(os.DirFS(dir)); code != 23 || err != nil {
+		t.Fatal("published program not selected", code, err)
+	}
+	write("assets/file", "changed")
+	if code, err := project.Run(os.DirFS(dir)); code != 2 || err == nil || !strings.Contains(err.Error(), "assets/file") {
+		t.Fatal("accepted mismatched assets", code, err)
+	}
+}
+
+func TestExtensionModuleVersion(t *testing.T) {
+	info := &debug.BuildInfo{
+		Main: debug.Module{Path: "example.org/app", Version: "v1.0.0"},
+		Deps: []*debug.Module{
+			{Path: "example.org/app/tools", Replace: &debug.Module{Version: "v1.1.0"}},
+			{Path: "example.org/local", Version: "v1.2.0", Replace: &debug.Module{Path: "./local"}},
+		},
+	}
+	for path, want := range map[string]string{
+		"example.org/app/tools": "v1.1.0", "example.org/app/tools/ledger": "v1.1.0",
+		"example.org/app/toolset": "v1.0.0", "example.org/application": "(devel)", "example.org/local": "(devel)",
+	} {
+		if got := moduleVersion(info, path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+}
 
 func TestReleasePreflight(t *testing.T) {
 	dir := t.TempDir()
@@ -77,8 +124,35 @@ func TestReleasePreflight(t *testing.T) {
 	if _, err := ispx.Open(root); err == nil {
 		t.Fatal("default desktop loader skipped release verification")
 	}
+	// The generated-spec path must accept a matching legacy registration.
+	player := ispx.NewReleaseHost(ixgo2.ExtensionSpec{
+		PackagePath: "test/plugin",
+		Bindings: func() ixgo2.Bindings {
+			b := ixgo2.Bindings{}
+			host.Registrations[0](b)
+			return b
+		},
+		Contracts: host.Contracts,
+	})
+	player.Name = host.Name
+	if _, err := player.Open(root); err != nil || len(calls) != 0 {
+		t.Fatal("failed to relink compatible extension", err, calls)
+	}
+	// Publishing from specs must record the same paths even when the
+	// handwritten list is omitted. Check both directions of compatibility.
+	if err := out.build(dir, player, compiler.WithBindings(host.Registrations[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Open(root); err != nil || len(calls) != 0 {
+		t.Fatal("failed to relink generated release", err, calls)
+	}
+	player.Extensions = []string{"test/plugin"}
+	if _, err := player.Open(root); err != nil {
+		t.Fatal("explicit and generated paths must count once", err)
+	}
 	version = "unwrap"
 	reject(host, "report")
+	reject(player, "report")
 	version = "forward"
 	write("assets/extra.bin", "unexpected")
 	reject(host, "extra.bin")

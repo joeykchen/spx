@@ -32,7 +32,7 @@ func TestAssetDigests(t *testing.T) {
 
 func TestPublicationIsolation(t *testing.T) {
 	const key = "example.org/tools.Read"
-	specKey := "example.org/spec.Read"
+	const specKey = "example.org/spec.Read"
 	extension := ReleaseHost{
 		ExtensionSpecs: []ixgo2.ExtensionSpec{{
 			PackagePath: "example.org/spec",
@@ -52,13 +52,19 @@ func TestPublicationIsolation(t *testing.T) {
 		if host.Target != "js/wasm" {
 			t.Fatal(host.Target)
 		}
-		_, bound := host.Bindings[key]
-		contract := host.Contract(key) == "v1"
-		_, specBound := host.Bindings[specKey]
-		wantSpec := len(h.ExtensionSpecs) != 0
-		if bound != (h.Contracts != nil) || contract != (h.Contracts != nil) || specBound != wantSpec || wantSpec && host.Contract(specKey) != "v2" {
-			t.Fatalf("extension present %v, binding %v, contract %v, spec binding %v, spec contract %q", h.Contracts != nil, bound, contract, specBound, host.Contract(specKey))
+		for name, revision := range map[string]string{key: "v1", specKey: "v2"} {
+			_, bound := host.Bindings[name]
+			want := h.Contracts != nil
+			if !want {
+				revision = ""
+			}
+			if bound != want || host.Contract(name) != revision {
+				t.Fatalf("%s: bound %v, contract %q, want %v, %q", name, bound, host.Contract(name), want, revision)
+			}
 		}
+	}
+	if _, err := (ReleaseHost{Extensions: []string{""}}).publication(nil); err == nil {
+		t.Fatal("empty extension path accepted")
 	}
 	if _, err := (ReleaseHost{Registrations: []Registration{nil}}).publication(nil); err == nil {
 		t.Fatal("nil registration accepted")

@@ -313,13 +313,14 @@ func TestProjectExtension(t *testing.T) {
 	if p := mustCompile(t, files, specOpt); *mustGame(t, p).SPXFieldPtr("result").(*int) != 0 {
 		t.Fatal("spec compilation ran before the game")
 	}
+	unexpected := func(*xgo.Host) { t.Fatal("invalid import reached registration") }
 	for name, opt := range map[string]Option{
 		"nil option":               nil,
 		"nil bindings":             WithBindings(nil),
 		"nil registration":         WithExtension(nil, "tools", path),
 		"nil checked registration": WithCheckedExtension(nil, "tools", path),
-		"invalid alias":            WithExtension(register, "bad-name", path),
-		"empty path":               WithExtension(register, "tools", ""),
+		"invalid alias":            WithExtension(unexpected, "bad-name", path),
+		"empty path":               WithExtension(unexpected, "tools", ""),
 		"invalid spec alias":       WithExtensionSpec(spec, "bad-name"),
 	} {
 		if _, err := Compile(map[string][]byte{projectEntry: []byte("println 1")}, opt); err == nil {
@@ -505,5 +506,60 @@ func TestExitDuringInit(t *testing.T) {
 				t.Errorf("RunMain after os.Exit(%d) returned %d, %v", code, got, err)
 			}
 		}
+	}
+}
+
+func TestFailedReleaseKeepsMetadata(t *testing.T) {
+	m := ispx.Release{SourceSHA256: "old source", APISHA256: "old api"}
+	files := memfs.FS{"main.spx": []byte("missing()")}
+	if p, err := OpenForRelease(files, &m); p != nil || err == nil || m.SourceSHA256 != "old source" || m.APISHA256 != "old api" {
+		t.Fatal("failed compile published metadata", err, m)
+	}
+}
+
+func TestExtensionSpecRoundTrip(t *testing.T) {
+	const path = "example.org/ledger"
+	const key = path + ".Double"
+	adapter := func(multiplier int) any {
+		return ixgo2.HostFunc[func(int) int](func(f ixgo2.CallFrame) { f.SetInt(0, multiplier*f.Int(0)) })
+	}
+	src := xgo.ExtensionSpec{PackagePath: path, Declarations: "package ledger\nfunc Double(int) int",
+		Bindings: func() ixgo2.Bindings { return ixgo2.Bindings{key: adapter(2)} }}
+	opt := WithExtensionSpec(src, "ledger")
+	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
+	data, err := MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specs := []ixgo2.ExtensionSpec{{
+		PackagePath: path,
+		Bindings:    func() ixgo2.Bindings { return ixgo2.Bindings{path: ixgo2.SourceFingerprint("v1"), key: adapter(3)} },
+		Contracts:   func() map[string]string { return map[string]string{key: "v1"} },
+	}}
+	host := ispx.NewReleaseHost(specs...)
+	specs[0] = ixgo2.ExtensionSpec{}
+	if paths := host.ExtensionPaths(); !slices.Equal(paths, []string{path}) {
+		t.Fatal(paths)
+	}
+	_, manifest, err := host.Inspect(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(manifest.Imports, func(r ixgo2.BindingRequirement) bool { return r.Name == key && r.Contract == "v1" }) {
+		t.Fatal("missing runtime contract")
+	}
+	q, err := host.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, want := range map[*ispx.Program]int{p: 42, q: 63} {
+		game := mustGame(t, code)
+		game.MainEntry()
+		if got := *game.SPXFieldPtr("n").(*int); got != want {
+			t.Fatalf("got %d, want %d", got, want)
+		}
+	}
+	if _, err := ispx.LoadBytecode(data); err == nil {
+		t.Fatal("extension leaked to default runtime")
 	}
 }

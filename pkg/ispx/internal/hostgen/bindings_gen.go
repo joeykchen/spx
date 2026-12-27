@@ -35,6 +35,11 @@ func NewHost() xgo.Host {
 	return h
 }
 
+// MarshalBytecode retains the launch functions required by this host.
+func MarshalBytecode(p *ixgo2.Program) ([]byte, error) {
+	return ixgo2.MarshalEntryPoints(p, ixgenRuntime.EntryPoints(p)...)
+}
+
 // Bindings returns native bindings with their script declarations.
 func Bindings() ixgo2.Bindings {
 	b := ixgenRuntime.Bindings()

@@ -35,6 +35,7 @@ import (
 	coreproject "github.com/goplus/spx/v4/internal/core/project"
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/internal/interpsession"
+	"github.com/goplus/spx/v4/pkg/ispx/internal/runner"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 )
 
@@ -82,7 +83,7 @@ func Main[T any](open func(fs.FS, ...T) (*ispx.Program, error), opts ...T) {
 // Run opens a fresh program and returns its exit code. Pass entries in
 // [os.Environ] format with SPX_PROJECT_DIR, SPX_ASSET_DIR and SPX_SESSION_DIR
 // set to absolute paths. A launcher may also supply a portable config snapshot.
-// Scripts read the process environment via [os.Getenv].
+// Scripts default to [os.Getenv] unless the loader supplies an environment.
 // The engine and its resource filesystem are process-wide. Run sessions serially.
 func Run[T any](env []string, open func(fs.FS, ...T) (*ispx.Program, error), opts ...T) (int, error) {
 	if open == nil {
@@ -102,12 +103,9 @@ func Run[T any](env []string, open func(fs.FS, ...T) (*ispx.Program, error), opt
 	var program *ispx.Program
 	err = buildPinnedProject(roots.ProjectDir, overlay, func(fsys fs.FS) error {
 		var err error
-		program, err = open(fsys, opts...)
+		program, err = runner.Prepare(open(fsys, opts...))
 		if err != nil {
 			return err
-		}
-		if program == nil || program.Code == nil {
-			return errors.New("ispx: loader returned no program")
 		}
 		// Publish both resource paths only after the replacement builds.
 		if err := engine.SetFilesystemRoots(roots.ProjectDir, roots.AssetDir); err != nil {
@@ -120,7 +118,6 @@ func Run[T any](env []string, open func(fs.FS, ...T) (*ispx.Program, error), opt
 		return 1, fmt.Errorf("build project: %w", err)
 	}
 
-	program.Getenv = os.Getenv
 	if traceMethods != nil {
 		traceMethods(program)
 	}

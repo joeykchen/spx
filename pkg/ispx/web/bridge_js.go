@@ -38,6 +38,15 @@ var (
 	jsTypeUint8Array  = js.Global().Get("Uint8Array")
 )
 
+// Main starts a standalone Builder Wasm host. Use InitBuilder directly to
+// install additional callbacks or provide your own event loop.
+func Main(load Loader) {
+	if err := InitBuilder(load); err != nil {
+		panic(err)
+	}
+	select {}
+}
+
 // InitBuilder adds the Builder username callback and runtime marker to [Init].
 func InitBuilder(load Loader) error {
 	if err := Init(load); err != nil {
@@ -54,7 +63,9 @@ func InitBuilder(load Loader) error {
 }
 
 func preparePreview(p *ispx.Program) {
-	p.WatchMethods, p.AfterMethod = nil, nil
+	if p.AfterMethod != nil {
+		return // Keep an explicit observer supplied by the loader.
+	}
 	hook := js.Global().Get("ixgo2Method")
 	if hook.Type() != js.TypeFunction {
 		return

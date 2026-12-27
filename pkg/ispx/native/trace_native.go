@@ -18,6 +18,9 @@ func init() {
 		return
 	}
 	traceMethods = func(p *ispx.Program) {
+		if p.AfterMethod != nil {
+			return
+		}
 		p.WatchMethods = names
 		p.AfterMethod = func(name string) {
 			fmt.Println("IXGO2_DONE", name[strings.LastIndexByte(name, '.')+1:])

@@ -22,8 +22,9 @@ The Web interpreter does not expose `syscall/js` or `net/http` to game scripts. 
 Importing the library or the [Web adapter](../../pkg/ispx/web) leaves
 JavaScript globals untouched. For a standalone preview, pass
 `compiler.New().Compile` to `web.Init`. Pass `web.Bytecode()` to load a
-published project instead. Both entry points use `web.InitBuilder` when
-the host needs the username callback and Builder runtime marker.
+published project. Both command entry points call `web.Main(loader)` to
+install the Builder callbacks and keep the Wasm module alive. Call
+`web.InitBuilder` directly to supply your own event loop.
 
 Test the preview and publishing scripts from the repository root.
 

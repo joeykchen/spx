@@ -22,9 +22,4 @@ import (
 	"github.com/goplus/spx/v4/pkg/ispx/web"
 )
 
-func main() {
-	if err := web.InitBuilder(compiler.New().Compile); err != nil {
-		panic(err)
-	}
-	select {}
-}
+func main() { web.Main(compiler.New().Compile) }

@@ -26,7 +26,7 @@ type outputs struct{ image, plan, manifest, tags string }
 func Main(host ispx.ReleaseHost, opts ...compiler.Option) {
 	log.SetFlags(0)
 	var out outputs
-	flag.StringVar(&out.image, "o", "program.ixb", "bytecode output file")
+	flag.StringVar(&out.image, "o", ispx.BytecodeFile, "bytecode output file")
 	flag.StringVar(&out.plan, "plan", "", "write the linked execution plan to a JSON file")
 	flag.StringVar(&out.manifest, "manifest", "", "write release metadata and print its SHA-256 digest")
 	flag.StringVar(&out.tags, "runtime-tags", "", "comma-separated build tags of the target runtime")
@@ -59,7 +59,7 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 		return err
 	}
 	if o.plan != "" || o.manifest != "" {
-		linked, image, err := host.Inspect(data, p.EntryPoints())
+		linked, image, err := host.Inspect(data, nil)
 		if err != nil {
 			return err
 		}
@@ -92,15 +92,16 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 
 func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) error {
 	meta := release.DefaultReleaseMeta()
-	ix := moduleVersion("github.com/joeykchen/ixgo2")
+	info, _ := debug.ReadBuildInfo()
+	ix := moduleVersion(info, "github.com/joeykchen/ixgo2")
 	m.Tools = map[string]string{
-		"go": runtime.Version(), "xgo": moduleVersion("github.com/goplus/xgo"),
+		"go": runtime.Version(), "xgo": moduleVersion(info, "github.com/goplus/xgo"),
 		"ixgo2": ix, "ixgo2gen": ix,
 		"spx": meta.SPXVersion, "engine": meta.Runtime.Version,
 	}
 	m.Extensions = map[string]string{}
-	for _, path := range host.Extensions {
-		m.Extensions[path] = moduleVersion(path)
+	for _, path := range host.ExtensionPaths() {
+		m.Extensions[path] = moduleVersion(info, path)
 	}
 	m.Tags = []string{}
 	if o.tags != "" {
@@ -111,18 +112,27 @@ func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) err
 	return err
 }
 
-func moduleVersion(path string) string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range info.Deps {
-			if dep.Path == path {
-				if dep.Replace != nil {
-					dep = dep.Replace
-				}
-				if dep.Version != "" {
-					return dep.Version
-				}
-			}
+// Generated extensions identify packages, including subpackages of a module.
+func moduleVersion(info *debug.BuildInfo, path string) string {
+	if info == nil {
+		return "(devel)"
+	}
+	var owner *debug.Module
+	consider := func(m *debug.Module) {
+		if (path == m.Path || strings.HasPrefix(path, m.Path+"/")) &&
+			(owner == nil || len(m.Path) > len(owner.Path)) {
+			owner = m
 		}
 	}
-	return "(devel)"
+	consider(&info.Main)
+	for _, dep := range info.Deps {
+		consider(dep)
+	}
+	if owner == nil {
+		return "(devel)"
+	}
+	if owner.Replace != nil {
+		owner = owner.Replace
+	}
+	return cmp.Or(owner.Version, "(devel)")
 }

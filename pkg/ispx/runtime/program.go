@@ -38,10 +38,27 @@ func (p *Program) LookupEnv(key string) string {
 	return p.Getenv(key)
 }
 
-// RunMain starts a fresh game or executes a plain XGo entry point.
+// RunMain starts a fresh game or executes a plain XGo entry point. A desktop
+// game continues to receive callbacks after main returns.
 func (p *Program) RunMain() (int, error) {
+	return p.runMain(false)
+}
+
+// RunSession runs a project whose callbacks must stop when main returns.
+// It also aborts the instance if startup fails.
+func (p *Program) RunSession() (int, error) {
+	return p.runMain(true)
+}
+
+func (p *Program) runMain(abortOnReturn bool) (int, error) {
 	i, err := p.newInstance()
 	if err != nil {
+		return 2, err
+	}
+	if abortOnReturn {
+		defer i.Abort()
+	}
+	if err := p.initialize(i); err != nil {
 		return 2, err
 	}
 	return i.RunMain()
@@ -57,6 +74,9 @@ func (p *Program) Instantiate() (*classes.Game, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := p.initialize(i); err != nil {
+		return nil, err
+	}
 	if i.Exited() {
 		return nil, &ixgo2.ExitError{Code: i.ExitCode()}
 	}
@@ -70,10 +90,11 @@ func (p *Program) newInstance() (*ixgo2.Instance, error) {
 	if p.Getenv != nil || cfg.Getenv == nil && cfg.Env == nil && cfg.LookupEnv == nil {
 		cfg.Getenv = p.LookupEnv
 	}
-	i, err := p.Code.Instantiate(cfg)
-	if err != nil {
-		return nil, err
-	}
+	return p.Code.Instantiate(cfg)
+}
+
+func (p *Program) initialize(i *ixgo2.Instance) error {
+	cfg := &p.InstanceConfig
 	report := logRuntimePanic
 	out := cmp.Or(p.PanicOutput, cfg.Stderr)
 	if out == nil && cfg.PrintToStdout {
@@ -90,16 +111,10 @@ func (p *Program) newInstance() (*ixgo2.Instance, error) {
 	if p.OnInstance != nil {
 		p.OnInstance(i)
 	}
-	if err := i.RunInit(); err != nil {
-		return nil, err
-	}
-	return i, nil
+	return i.RunInit()
 }
 
 // EntryPoints returns the launch functions to retain for this project.
 func (p *Program) EntryPoints() []string {
-	if p.Code.HasFunction(hostgen.XgoNewGameEntry) {
-		return []string{"main", hostgen.XgoNewGameEntry}
-	}
-	return []string{"main"}
+	return hostgen.EntryPoints(p.Code)
 }

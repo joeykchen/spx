@@ -194,3 +194,48 @@ func TestRuntimeRebuild(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewKeepsLoaderSettings(t *testing.T) {
+	p, err := compiler.Compile(map[string][]byte{"main.xgo": []byte(`import "os"
+if os.Getenv("NAME")!="local" { panic("wrong environment") }`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	p.AfterMethod = func(string) { calls++ }
+	p.InstanceConfig.Env = map[string]string{"NAME": "local"}
+	s := session{load: func(map[string][]byte) (*ispx.Program, error) { return p, nil }}
+	for range 2 {
+		if err := s.build(nil); err != nil {
+			t.Fatal(err)
+		}
+		if s.program == p || p.Getenv != nil || p.OnInstance != nil || p.AfterMethod == nil {
+			t.Fatal("loader-owned configuration was changed")
+		}
+		if code, err := s.run(); code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+	}
+	if calls == 0 {
+		t.Fatal("lost observer")
+	}
+}
+
+func TestPreviewAbortsFailedStart(t *testing.T) {
+	var saved ixgo2.HostCallback
+	calls := 0
+	s := session{load: compiler.New(compiler.WithBindings(func(b ixgo2.Bindings) {
+		b["save"] = ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame) { saved = f.Callback(0) })
+		b["mark"] = func() { calls++ }
+	})).Compile}
+	if err := s.build(map[string][]byte{"main.xgo": []byte(`func init(){save(func(){mark()}); panic("init")}; func main(){}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := s.run(); err == nil || code != 2 || saved == nil || s.runningLocked() {
+		t.Fatal("startup failed to clean up", code, err)
+	}
+	saved()
+	if calls != 0 {
+		t.Fatal("failed session kept a live callback")
+	}
+}

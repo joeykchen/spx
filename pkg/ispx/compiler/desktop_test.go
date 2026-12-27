@@ -29,15 +29,20 @@ func TestDesktopExtension(t *testing.T) {
 	project := filepath.Join(root, "test", "CI")
 	fixture := desktopEventProject(t, project)
 	sand := os.Getenv("SAND_ROOT")
-	bridge := filepath.Join(t.TempDir(), names.Bridge)
 	tags := "ixgo2_noreflect"
 	if sand != "" {
 		tags += ",ixgo2_trace"
 	}
-	build := exec.Command("go", "build", "-mod=readonly", "-buildmode=c-shared", "-tags", tags, "-o", bridge, "../../../cmd/ispxnative")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build extension: %v\n%s", err, output)
+	buildBridge := func(t *testing.T, pkg string) string {
+		t.Helper()
+		bridge := filepath.Join(t.TempDir(), names.Bridge)
+		build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-buildmode=c-shared", "-tags", tags, "-o", bridge, pkg)
+		if output, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", pkg, err, output)
+		}
+		return bridge
 	}
+	bridge := buildBridge(t, "../../../cmd/ispxnative")
 	if sand != "" {
 		t.Run("Sand", func(t *testing.T) {
 			// A startup render alone does not prove that the event loop runs.
@@ -57,6 +62,21 @@ func TestDesktopExtension(t *testing.T) {
 		t.Run("Examples", func(t *testing.T) { runExamples(t, root, engine, bridge) })
 	}
 	t.Run("CI", func(t *testing.T) { runDesktopProject(t, engine, bridge, project, "SPX_CI_TEST_OK") })
+	t.Run("Published", func(t *testing.T) {
+		// The player receives only the published pair and matching resources.
+		dir := t.TempDir()
+		if err := os.CopyFS(filepath.Join(dir, "assets"), os.DirFS(filepath.Join(project, "assets"))); err != nil {
+			t.Fatal(err)
+		}
+		image := filepath.Join(dir, "program.ixb")
+		publish := exec.CommandContext(t.Context(), "go", "run", "-mod=readonly", "../../../cmd/ispx/compiler",
+			"-o", image, "-manifest", image+".json", "-runtime-tags", tags, project)
+		if output, err := publish.CombinedOutput(); err != nil {
+			t.Fatalf("publish: %v\n%s", err, output)
+		}
+		player := buildBridge(t, "../../../cmd/ispxnative/runtime")
+		runDesktopProject(t, engine, player, dir, "SPX_CI_TEST_OK")
+	})
 	t.Run("Widget", func(t *testing.T) { runWidgetProject(t, root, engine, bridge) })
 	t.Run("Callbacks", func(t *testing.T) {
 		runDesktopProject(t, engine, bridge, fixture,

@@ -9,10 +9,10 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
@@ -67,47 +67,34 @@ func WithExtension(register func(*xgo.Host), alias, pkgPath string) Option {
 // Use it with ixgo2gen's RegisterChecked to reject duplicate packages and bindings.
 func WithCheckedExtension(register Option, alias, pkgPath string) Option {
 	return func(h *xgo.Host) error {
-		if err := validateExtensionImport(alias, pkgPath); err != nil {
-			return err
+		// Custom callbacks can have side effects or change the class lookup.
+		// Reject invalid arguments before invoking them, then use their lookup.
+		if pkgPath == "" || alias != "" && !token.IsIdentifier(alias) {
+			return errors.New("ispx: expected a package path and an optional import name")
 		}
 		if err := register.apply(h); err != nil {
 			return err
 		}
-		return importExtension(h, alias, pkgPath)
+		return h.Frontend.AddClassImport(projectEntry, alias, pkgPath)
 	}
 }
 
-// WithExtensionSpec registers a generated extension without repeating its
-// package path. Registration and the implicit project import are applied only
-// after the extension's package and binding conflicts have been checked.
+// WithExtensionSpec installs a generated extension and its class import atomically.
 func WithExtensionSpec(spec xgo.ExtensionSpec, alias string) Option {
 	return func(h *xgo.Host) error {
-		if err := validateExtensionImport(alias, spec.PackagePath); err != nil {
-			return err
-		}
-		if err := h.RegisterExtensions(spec); err != nil {
-			return err
-		}
-		return importExtension(h, alias, spec.PackagePath)
+		return h.RegisterClassExtension(projectEntry, alias, spec)
 	}
 }
 
-func importExtension(h *xgo.Host, alias, pkgPath string) error {
-	return h.Frontend.AddClassImport(projectEntry, alias, pkgPath)
-}
-
-func validateExtensionImport(alias, pkgPath string) error {
-	if pkgPath == "" || alias != "" && !token.IsIdentifier(alias) {
-		return errors.New("ispx: expected a package path and an optional import name")
-	}
-	return nil
-}
-
-var projectHost = NewHost()
+// Do not construct the source host when only a published game is opened.
+var projectHost = sync.OnceValue(func() *xgo.Host {
+	h := NewHost()
+	return &h
+})
 
 // ReadFiles uses the default host's class rules from gox.mod. If an option
 // changes file discovery, use [Open] to apply it before reading the directory.
-func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost.ReadFiles(dir) }
+func ReadFiles(dir fs.FS) (map[string][]byte, error) { return projectHost().ReadFiles(dir) }
 
 // Open configures the host before discovering and compiling project files.
 func Open(dir fs.FS, opts ...Option) (*ispx.Program, error) {
@@ -182,9 +169,9 @@ func compile(h *xgo.Host, files map[string][]byte) (*ispx.Program, error) {
 // Return the same host pointer seen by extensions and their OnSource hooks.
 func hostFor(opts ...Option) (*xgo.Host, error) {
 	if len(opts) == 0 {
-		return &projectHost, nil
+		return projectHost(), nil
 	}
-	h := projectHost.Clone()
+	h := projectHost().Clone()
 	for _, opt := range opts {
 		if err := opt.apply(&h); err != nil {
 			return nil, err
@@ -196,7 +183,7 @@ func hostFor(opts ...Option) (*xgo.Host, error) {
 // MarshalBytecode saves a published project. Both games and plain programs
 // retain their launch entry. Games can also be instantiated by the host.
 func MarshalBytecode(p *ispx.Program) ([]byte, error) {
-	return ixgo2.MarshalEntryPoints(p.Code, p.EntryPoints()...)
+	return hostgen.MarshalBytecode(p.Code)
 }
 
 // OpenForRelease fingerprints exactly the source files and API archive used
@@ -222,11 +209,15 @@ func open(dir fs.FS, m *ispx.Release, opts []Option) (*ispx.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m != nil {
-		m.SourceSHA256 = sourceDigest(files)
-		m.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
+	if m == nil {
+		return compile(h, files)
 	}
-	return compile(h, files)
+	source, api := sourceDigest(files), sha256.Sum256(h.Frontend.API)
+	p, err := compile(h, files)
+	if err == nil {
+		m.SourceSHA256, m.APISHA256 = source, fmt.Sprintf("%x", api)
+	}
+	return p, err
 }
 
 func sourceDigest(files map[string][]byte) string {

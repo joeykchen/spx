@@ -9,14 +9,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"sync"
 
 	"github.com/goplus/spx/v4/internal/engine"
 	"github.com/goplus/spx/v4/pkg/ispx/internal/memfs"
+	"github.com/goplus/spx/v4/pkg/ispx/internal/runner"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // The preview owns one engine session and one compiled project.
@@ -79,14 +78,10 @@ func (s *session) build(files memfs.FS) (err error) {
 			err = fmt.Errorf("ispx: build failed: %v", cause)
 		}
 	}()
-	p, err := s.load(files)
+	p, err := runner.Prepare(s.load(files))
 	if err != nil {
 		return err
 	}
-	if p == nil || p.Code == nil {
-		return errors.New("ispx: loader returned no program")
-	}
-	p.Getenv = os.Getenv
 	preparePreview(p)
 	ispx.RegisterResources(files)
 	s.program = p
@@ -111,26 +106,12 @@ func (s *session) run() (int, error) {
 	}
 	done := make(chan struct{})
 	s.done = done
-	p := *s.program // Keep the hook below off the loader's cached Program.
+	p := s.program
 	s.mu.Unlock()
 
-	var instance *ixgo2.Instance
-	setup := p.OnInstance
-	p.OnInstance = func(i *ixgo2.Instance) {
-		instance = i
-		if setup != nil {
-			setup(i)
-		}
-	}
-	// Web main returns at teardown. Stop retained callbacks before waking
-	// Build or Shutdown, which may be waiting with the lock held.
-	defer func() {
-		if instance != nil {
-			instance.Abort()
-		}
-		close(done)
-	}()
-	return p.RunMain()
+	// Wake Build or Shutdown only after the runtime has stopped callbacks.
+	defer close(done)
+	return p.RunSession()
 }
 
 // Shutdown stops a running game and waits for engine teardown. The entry
@@ -171,21 +152,21 @@ func Published(host ispx.ReleaseHost) Loader {
 	host.ExtensionSpecs = slices.Clone(host.ExtensionSpecs)
 	host.Registrations = slices.Clone(host.Registrations)
 	return func(files map[string][]byte) (*ispx.Program, error) {
-		data, ok := files["program.ixb"]
+		data, ok := files[ispx.BytecodeFile]
 		if !ok {
-			return nil, errors.New("ispx: project requires program.ixb")
+			return nil, fmt.Errorf("ispx: project requires %s", ispx.BytecodeFile)
 		}
-		delete(files, "program.ixb")
-		sidecar, ok := files["program.ixb.json"]
+		delete(files, ispx.BytecodeFile)
+		sidecar, ok := files[ispx.ManifestFile]
 		if !ok {
 			if releaseSHA256 != "" {
-				return nil, errors.New("ispx: release requires program.ixb.json")
+				return nil, fmt.Errorf("ispx: release requires %s", ispx.ManifestFile)
 			}
 			return host.LoadBytecode(data)
 		}
-		delete(files, "program.ixb.json")
+		delete(files, ispx.ManifestFile)
 		if releaseSHA256 != "" && fmt.Sprintf("%x", sha256.Sum256(sidecar)) != releaseSHA256 {
-			return nil, errors.New("ispx: program.ixb.json does not match this Wasm build")
+			return nil, fmt.Errorf("ispx: %s does not match this Wasm build", ispx.ManifestFile)
 		}
 		return host.Load(data, sidecar)
 	}
