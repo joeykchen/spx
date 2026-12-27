@@ -859,7 +859,9 @@ func TestInterpretedRuntimeReportsMissingAssetsAndUsesSessionDirectory(t *testin
 		t.Run("command "+goos, func(t *testing.T) {
 			t.Setenv("GOOS", goos)
 			root := t.TempDir()
-			setTestCommandLine(t, "spx", "run", "-movie")
+			// Select installed assets even when a developer has a source host.
+			t.Setenv("SPX_ROOT", root)
+			setTestCommandLine(t, "spx", "run", "--spx=", "-movie")
 			cmd := &CmdTool{TargetDir: root, BinDir: filepath.Join(root, "bin"), Version: "9.9.9-missing-test"}
 			if err := cmd.parseCommandLineArgs(cmd.initializeFlags()); err != nil {
 				t.Fatal(err)
