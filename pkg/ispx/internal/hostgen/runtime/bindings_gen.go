@@ -910,8 +910,9 @@ func ixgenEnum[T ~int](n int, allowed ...T) T {
 	panic("invalid enum argument")
 }
 
-var ixgenContractOnce sync.Once
+var ixgenContractOnce, ixgenPublisherOnce sync.Once
 var ixgenContracts map[string]string
+var ixgenPublisher ixgo2.Publisher
 
 func ixgenContract(name string) string {
 	ixgenContractOnce.Do(func() { ixgenContracts = BindingContracts() })
@@ -924,6 +925,15 @@ func NewHost() ixgo2.PublicationHost {
 	h := ixgo2.PublicationHost{Bindings: Bindings(), Target: "js/wasm", DefaultContract: ixgenContract, DefaultEntries: EntryPoints}
 	h.Options.ScopedExits = ScopedExits(h.Bindings)
 	return h
+}
+
+// NewPublisher shares the immutable base host across images and releases.
+// Each publisher borrows its own extension list until inspection or loading.
+func NewPublisher(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
+	ixgenPublisherOnce.Do(func() { ixgenPublisher = ixgo2.NewPublisher(NewHost()) })
+	p := ixgenPublisher
+	p.Extensions = extensions
+	return p
 }
 
 // NewReleaseHost returns a publication host with its entry points installed.
@@ -1073,6 +1083,13 @@ func XgoNewGame(i *ixgo2.Instance) (*classes.Game, error) {
 		return nil, errors.New("xgo: factory XgoNewGame did not return *classes.Game")
 	}
 	return project, nil
+}
+
+// Instantiate initializes a fresh project without calling main.
+//
+//go:noinline
+func Instantiate(e ixgo2.Execution, setup ...func(*ixgo2.Instance)) (*classes.Game, error) {
+	return ixgo2.Instantiate(e, XgoNewGameEntry, XgoNewGame, setup...)
 }
 
 // EntryPoints returns the generated launch set for this host.

@@ -2,21 +2,15 @@ package runtime
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
-	"io"
 	"io/fs"
-	"maps"
 	"slices"
-	"strings"
-	"sync"
 
 	hostgen "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
 // Standard project filenames used by the compiler and both players.
@@ -27,13 +21,6 @@ const (
 
 // Registration installs host implementations in a project's private bindings.
 type Registration = func(ixgo2.Bindings)
-
-// Keep the factory out of package initialization so the linker can drop
-// publication code and contracts from the source preview.
-var bytecodeHost struct {
-	once sync.Once
-	base ixgo2.PublicationHost
-}
 
 // Open checks the release sidecar and assets when present. Older projects
 // containing just program.ixb still load without opening any source files.
@@ -49,15 +36,14 @@ func LoadBytecode(image []byte, register ...Registration) (*Program, error) {
 
 // LoadBytecode links a trusted legacy image with the same extensions as Load.
 func (h ReleaseHost) LoadBytecode(image []byte) (*Program, error) {
-	host, err := h.publication(nil)
+	return linkedProgram(h.Publisher().LoadBytecode(image))
+}
+
+func linkedProgram(code *ixgo2.Program, err error) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, err := host.LoadBytecode(image)
-	if err != nil {
-		return nil, err
-	}
-	return &Program{Code: code}, nil
+	return NewProgram(code), nil
 }
 
 // Release is the program.ixb.json sidecar. Tool and archive versions provide
@@ -93,52 +79,24 @@ func NewReleaseHost(specs ...ixgo2.ExtensionSpec) ReleaseHost {
 
 // ExtensionPaths returns the same sorted set for release writers and readers.
 func (h ReleaseHost) ExtensionPaths() []string {
-	paths := slices.Clone(h.Extensions)
-	for _, spec := range h.ExtensionSpecs {
-		paths = append(paths, spec.PackagePath)
-	}
-	slices.Sort(paths)
-	return slices.Compact(paths)
+	return h.Publisher().ExtensionPaths()
 }
 
-func (h ReleaseHost) publication(entries []string) (ixgo2.PublicationHost, error) {
-	if slices.Contains(h.Extensions, "") {
-		return ixgo2.PublicationHost{}, errors.New("ispx: empty extension path")
-	}
-	bytecodeHost.once.Do(func() { bytecodeHost.base = hostgen.NewHost() })
-	host := bytecodeHost.base
-	if len(h.ExtensionSpecs) != 0 || len(h.Registrations) != 0 {
-		// WithExtensions also isolates the base bindings for manual callbacks.
-		var err error
-		host, err = host.WithExtensions(h.ExtensionSpecs...)
-		if err != nil {
-			return ixgo2.PublicationHost{}, err
-		}
-	}
-	for _, add := range h.Registrations {
-		if add == nil {
-			return ixgo2.PublicationHost{}, errors.New("ispx: nil binding registration")
-		}
-		add(host.Bindings)
-	}
-	if h.Contracts != nil {
-		if host.Contracts == nil {
-			host.Contracts = maps.Clone(h.Contracts())
-		} else {
-			maps.Copy(host.Contracts, h.Contracts())
-		}
-	}
-	host.Entries = entries
-	return host, nil
+// Publisher shares the generated bindings and entry rules with the offline
+// compiler. Only this host's overrides are applied when linking a project.
+func (h ReleaseHost) Publisher() ixgo2.Publisher {
+	host := hostgen.NewPublisher(h.ExtensionSpecs...)
+	host.ExtraPaths = h.Extensions
+	host.Registrations = h.Registrations
+	host.Contracts = h.Contracts
+	return host
 }
 
 // Inspect links the final image once for publication and optional plan export.
 // Pass nil to derive the launch functions from the generated host.
 func (h ReleaseHost) Inspect(data []byte, entries []string) (*ixgo2.Program, ixgo2.Manifest, error) {
-	host, err := h.publication(entries)
-	if err != nil {
-		return nil, ixgo2.Manifest{}, err
-	}
+	host := h.Publisher()
+	host.Entries = entries
 	return host.Inspect(data)
 }
 
@@ -153,47 +111,13 @@ func (h ReleaseHost) load(data, sidecar []byte, dir fs.FS) (*Program, error) {
 	if err := json.Unmarshal(sidecar, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", ManifestFile, err)
 	}
-	if err := m.validate(h); err != nil {
+	if err := m.validate(h, dir); err != nil {
 		return nil, err
 	}
-	if dir != nil {
-		// The decoded map is private to this load. Consume each entry once
-		// instead of keeping a second inventory of the same files.
-		err := walkAssets(dir, func(name, digest string) error {
-			if m.Assets[name] != digest {
-				return fmt.Errorf("ispx: unexpected or changed asset %q", name)
-			}
-			delete(m.Assets, name)
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		for name := range m.Assets {
-			return nil, fmt.Errorf("ispx: missing asset %q", name)
-		}
-	}
-	host, err := h.publication(nil)
-	if err != nil {
-		return nil, err
-	}
-	code, err := host.Load(data, m.Image)
-	if err != nil {
-		return nil, err
-	}
-	return &Program{Code: code}, nil
+	return linkedProgram(h.Publisher().Load(data, m.Image))
 }
 
-func validDigest(s string) bool {
-	if len(s) != 2*sha256.Size {
-		return false
-	}
-	var digest [sha256.Size]byte
-	_, err := hex.Decode(digest[:], []byte(s))
-	return err == nil
-}
-
-func (m Release) validate(h ReleaseHost) error {
+func (m Release) validate(h ReleaseHost, dir fs.FS) error {
 	if name := cmp.Or(h.Name, "spx"); name != m.Host {
 		return fmt.Errorf("ispx: release requires host %q, got %q", m.Host, name)
 	}
@@ -206,7 +130,7 @@ func (m Release) validate(h ReleaseHost) error {
 			return fmt.Errorf("ispx: missing release extension %q", path)
 		}
 	}
-	if !validDigest(m.SourceSHA256) || !validDigest(m.APISHA256) || m.Assets == nil || m.Extensions == nil || m.Tags == nil {
+	if !bundle.ValidSHA256(m.SourceSHA256) || !bundle.ValidSHA256(m.APISHA256) || m.Assets == nil || m.Extensions == nil || m.Tags == nil {
 		return errors.New("ispx: incomplete release metadata")
 	}
 	for _, tool := range []string{"go", "xgo", "ixgo2", "ixgo2gen", "engine", "spx"} {
@@ -214,12 +138,10 @@ func (m Release) validate(h ReleaseHost) error {
 			return fmt.Errorf("ispx: missing release version for %s", tool)
 		}
 	}
-	for name, digest := range m.Assets {
-		if !strings.HasPrefix(name, "assets/") || !fs.ValidPath(name) || !validDigest(digest) {
-			return fmt.Errorf("ispx: invalid asset %q", name)
-		}
+	if dir != nil {
+		return assets.Verify(dir, m.Assets)
 	}
-	return nil
+	return assets.Validate(m.Assets)
 }
 
 // Open verifies both the program and its resource set before returning a program.
@@ -245,53 +167,9 @@ func (h ReleaseHost) open(dir fs.FS, allowLegacy bool) (*Program, error) {
 	return h.load(data, sidecar, dir)
 }
 
+var assets = bundle.Resources{Root: "assets", SkipHidden: true}
+
 // AssetDigests inventories the visible regular files staged by the Web runner.
 func AssetDigests(dir fs.FS) (map[string]string, error) {
-	result := map[string]string{}
-	err := walkAssets(dir, func(name, digest string) error { result[name] = digest; return nil })
-	return result, err
-}
-
-func walkAssets(dir fs.FS, visit func(string, string) error) error {
-	// Expose only Read so a file's WriteTo cannot allocate a fresh buffer.
-	type stream struct {
-		io.Reader
-		buf []byte
-		h   hash.Hash
-	}
-	var src *stream
-	return fs.WalkDir(dir, "assets", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if name == "assets" && d == nil && errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if name == "assets" && !d.IsDir() {
-			return fmt.Errorf("ispx: invalid asset path %q", name)
-		}
-		if strings.HasPrefix(d.Name(), ".") {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		f, err := dir.Open(name)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if src == nil {
-			src = &stream{buf: make([]byte, 32<<10), h: sha256.New()}
-		}
-		src.Reader = f
-		src.h.Reset()
-		if _, err := io.CopyBuffer(src.h, src, src.buf); err != nil {
-			return err
-		}
-		return visit(name, hex.EncodeToString(src.h.Sum(src.buf[:0])))
-	})
+	return assets.Digests(dir)
 }

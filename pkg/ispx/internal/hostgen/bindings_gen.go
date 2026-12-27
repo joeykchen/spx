@@ -35,6 +35,11 @@ func NewHost() xgo.Host {
 	return h
 }
 
+// NewBuilder compiles scripts into reusable executions with optional per-run hooks.
+func NewBuilder() *xgo.Builder[ixgo2.Execution] {
+	return &xgo.Builder[ixgo2.Execution]{NewHost: NewHost, Wrap: func(p *ixgo2.Program) ixgo2.Execution { return ixgo2.Execution{Code: p} }}
+}
+
 // MarshalBytecode retains the launch functions required by this host.
 func MarshalBytecode(p *ixgo2.Program) ([]byte, error) {
 	return ixgo2.MarshalEntryPoints(p, ixgenRuntime.EntryPoints(p)...)

@@ -19,6 +19,8 @@ import (
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	"github.com/joeykchen/ixgo2/fsys"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
 type outputs struct{ image, plan, manifest, tags string }
@@ -54,29 +56,30 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 	if err != nil {
 		return err
 	}
-	data, err := compiler.MarshalBytecode(p)
-	if err != nil {
-		return err
-	}
-	if o.plan != "" || o.manifest != "" {
-		linked, image, err := host.Inspect(data, nil)
+	if o.manifest == "" && o.plan == "" {
+		data, err := compiler.MarshalBytecode(p)
 		if err != nil {
 			return err
 		}
-		m.Image = image
-		m.Host = cmp.Or(host.Name, "spx")
-		if o.manifest != "" {
-			if err := o.describe(dir, &m, host); err != nil {
-				return err
-			}
-		}
-		if o.plan != "" {
-			if err := fsys.WritePlan(o.plan, o.image, linked, m.Host); err != nil {
-				return err
-			}
+		return os.WriteFile(o.image, data, 0644)
+	}
+	pub, err := ixgo2.Publish(p.Code, host.Publisher())
+	if err != nil {
+		return err
+	}
+	m.Image = pub.Manifest
+	m.Host = cmp.Or(host.Name, "spx")
+	if o.manifest != "" {
+		if err := o.describe(dir, &m, host); err != nil {
+			return err
 		}
 	}
-	if err := os.WriteFile(o.image, data, 0644); err != nil || o.manifest == "" {
+	if o.plan != "" {
+		if err := fsys.WritePlan(o.plan, o.image, pub.Linked, m.Host); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(o.image, pub.Data, 0644); err != nil || o.manifest == "" {
 		return err
 	}
 	raw, err := json.Marshal(m)
@@ -93,15 +96,15 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) error {
 	meta := release.DefaultReleaseMeta()
 	info, _ := debug.ReadBuildInfo()
-	ix := moduleVersion(info, "github.com/joeykchen/ixgo2")
+	ix := bundle.ModuleVersion(info, "github.com/joeykchen/ixgo2")
 	m.Tools = map[string]string{
-		"go": runtime.Version(), "xgo": moduleVersion(info, "github.com/goplus/xgo"),
+		"go": runtime.Version(), "xgo": bundle.ModuleVersion(info, "github.com/goplus/xgo"),
 		"ixgo2": ix, "ixgo2gen": ix,
 		"spx": meta.SPXVersion, "engine": meta.Runtime.Version,
 	}
 	m.Extensions = map[string]string{}
 	for _, path := range host.ExtensionPaths() {
-		m.Extensions[path] = moduleVersion(info, path)
+		m.Extensions[path] = bundle.ModuleVersion(info, path)
 	}
 	m.Tags = []string{}
 	if o.tags != "" {
@@ -110,29 +113,4 @@ func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) err
 	assets, err := ispx.AssetDigests(dir)
 	m.Assets = assets
 	return err
-}
-
-// Generated extensions identify packages, including subpackages of a module.
-func moduleVersion(info *debug.BuildInfo, path string) string {
-	if info == nil {
-		return "(devel)"
-	}
-	var owner *debug.Module
-	consider := func(m *debug.Module) {
-		if (path == m.Path || strings.HasPrefix(path, m.Path+"/")) &&
-			(owner == nil || len(m.Path) > len(owner.Path)) {
-			owner = m
-		}
-	}
-	consider(&info.Main)
-	for _, dep := range info.Deps {
-		consider(dep)
-	}
-	if owner == nil {
-		return "(devel)"
-	}
-	if owner.Replace != nil {
-		owner = owner.Replace
-	}
-	return cmp.Or(owner.Version, "(devel)")
 }

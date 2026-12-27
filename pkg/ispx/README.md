@@ -207,9 +207,24 @@ m.show
 
 ## 宿主边界
 
-[编译入口](compiler/compile.go) 读取项目脚本并配置扩展。[运行入口](runtime/program.go) 设置项目环境和调试回调，负责实例化与启动引擎。常规接入使用 `compiler.Compile(files)` 和 `Program.RunMain()`。类项目和普通脚本共用解释器入口，类项目由生成的启动函数调用引擎。项目运行时无需 Go 工具链。
+[编译入口](compiler/compile.go) 使用 ixgo2 的 `xgo.Builder` 和 `xgo.Editor` 选择源码、隔离扩展和复用编译结果。SPX 指定项目入口和程序类型。编译一次就可以多次实例化。下面的代码只运行脚本入口，无需开启引擎窗口。
 
-只需创建游戏对象时，用 `program.Instantiate()` 取得新的 `*classes.Game`，不会启动引擎。低层调试工具可以通过 `compiler.NewHost()` 获取独立的 XGo 宿主。项目构造和启动胶水封装在[内部生成包](internal/hostgen/bindings_gen.go)，常规入口还配置协程预算、异常报告和退出优化。
+```go
+p, err := compiler.Compile(map[string][]byte{
+    "main.spx": []byte("var score int\nscore = 40"),
+    "Coin.spx": []byte("score += 2"),
+})
+if err != nil { return err }
+game, err := p.Instantiate()
+if err != nil { return err }
+game.MainEntry()
+game.Sprites["Coin"].Main()
+fmt.Println(*game.SPXFieldPtr("score").(*int)) // 42
+```
+
+`p.Instantiate()` 通过[生成的构造器](internal/hostgen/runtime/bindings_gen.go) 返回新的 `*classes.Game`。启动完整游戏用 `p.RunMain()`，短期会话用 `p.RunSession()`。ixgo2 负责检查工厂入口、创建实例、运行初始化和清理失败的回调。[SPX 运行入口](runtime/program.go) 只设置环境兼容规则、协程预算、异常报告和观察钩子。低层工具仍可用 `compiler.NewHost()` 取得独立的 XGo 宿主，并用 `player.NewProgram(code)` 给编译好的代码应用相同的执行策略。
+
+[离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Publisher())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
 
 [生成的动态类](classes/classes_gen.go) 通过[三个可选接口](../../internal/core/project/dynamic.go) 提供精灵类名与克隆、舞台分组和字段访问。[项目对象模型](../../internal/core/project/object_model.go) 在预检副本上解析字段与分组，通过后再写入实际舞台。原生精灵和挂载的脚本精灵可以共存，重复注册同名脚本类会报错。脚本声明的分组优先，其余分组沿用 Go 切片。[编译期检查](classes/classes_test.go) 保证生成方法签名与引擎一致。
 

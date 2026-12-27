@@ -103,7 +103,7 @@ func TestCompilerReusesProgram(t *testing.T) {
 		t.Fatal("stale edit")
 	}
 	files["helper.xgo"] = nil
-	if c.matches(files) {
+	if c.editor.Matches(files) {
 		t.Fatal("missed empty file")
 	}
 	delete(files, "helper.xgo")
@@ -114,7 +114,7 @@ func TestCompilerReusesProgram(t *testing.T) {
 		t.Fatal("ignored new class")
 	}
 	delete(files, "Other.spx")
-	if c.matches(files) {
+	if c.editor.Matches(files) {
 		t.Fatal("ignored removed class")
 	}
 	delete(files, "main.spx")
@@ -176,11 +176,11 @@ class -embed *.unit SpriteImpl
 		t.Fatal(err)
 	}
 	files["ignored.go"] = []byte("//go:build !scenario\n\ninvalid")
-	if !c.matches(files) {
+	if !c.editor.Matches(files) {
 		t.Fatal("a file excluded by the host invalidated the program")
 	}
 	files["Part.unit"] = []byte("println answer")
-	if c.matches(files) {
+	if c.editor.Matches(files) {
 		t.Fatal("missed work extension installed by the host")
 	}
 	p, err := Open(files, opt)
@@ -192,7 +192,7 @@ class -embed *.unit SpriteImpl
 	}
 	delete(files, "Part.unit")
 	files["answer.go"] = []byte(tagged + "43")
-	if c.matches(files) {
+	if c.editor.Matches(files) {
 		t.Fatal("ignored an edit to a selected file")
 	}
 }
@@ -334,7 +334,7 @@ func TestProjectExtension(t *testing.T) {
 func TestHostExtensionIsolation(t *testing.T) {
 	host := func(opts ...Option) *xgo.Host {
 		t.Helper()
-		h, err := hostFor(opts...)
+		h, err := NewHost().With(opts...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -549,11 +549,30 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 	if !slices.ContainsFunc(manifest.Imports, func(r ixgo2.BindingRequirement) bool { return r.Name == key && r.Contract == "v1" }) {
 		t.Fatal("missing runtime contract")
 	}
+	if manifest.Target != "js/wasm" {
+		t.Fatal(manifest.Target)
+	}
+	override := host
+	override.Registrations = []ispx.Registration{func(b ixgo2.Bindings) {
+		if b[key] == nil {
+			t.Fatal("registration ran before the generated extension")
+		}
+		b[key] = adapter(4)
+	}}
+	override.Contracts = func() map[string]string { return map[string]string{key: "v2"} }
+	changed, m, err := override.Inspect(data, []string{"main"})
+	if err != nil || !slices.Equal(m.Entries, []string{"main"}) ||
+		!slices.ContainsFunc(m.Imports, func(r ixgo2.BindingRequirement) bool { return r.Name == key && r.Contract == "v2" }) {
+		t.Fatal("missing private overrides", m.Entries, err)
+	}
+	if _, again, err := host.Inspect(data, nil); err != nil || !slices.Equal(again.Imports, manifest.Imports) || !slices.Equal(again.Entries, manifest.Entries) {
+		t.Fatal("override leaked to the original publisher", err)
+	}
 	q, err := host.LoadBytecode(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for code, want := range map[*ispx.Program]int{p: 42, q: 63} {
+	for code, want := range map[*ispx.Program]int{p: 42, q: 63, {Code: changed}: 84} {
 		game := mustGame(t, code)
 		game.MainEntry()
 		if got := *game.SPXFieldPtr("n").(*int); got != want {

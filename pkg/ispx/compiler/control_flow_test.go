@@ -350,7 +350,7 @@ test()
 // recovering every Stop cannot pass just by producing the same script state.
 func TestProcedureAttachedActors(t *testing.T) {
 	p := new(ispx.Program)
-	h, err := hostFor(WithBindings(func(b ixgo2.Bindings) { b["example.org/lib.Notify"] = func() {} }))
+	h, err := NewHost().With(WithBindings(func(b ixgo2.Bindings) { b["example.org/lib.Notify"] = func() {} }))
 	if err != nil {
 		t.Fatal(err)
 	}

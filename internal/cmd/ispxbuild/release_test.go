@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -39,24 +38,6 @@ func TestRunPublishedProject(t *testing.T) {
 	write("assets/file", "changed")
 	if code, err := project.Run(os.DirFS(dir)); code != 2 || err == nil || !strings.Contains(err.Error(), "assets/file") {
 		t.Fatal("accepted mismatched assets", code, err)
-	}
-}
-
-func TestExtensionModuleVersion(t *testing.T) {
-	info := &debug.BuildInfo{
-		Main: debug.Module{Path: "example.org/app", Version: "v1.0.0"},
-		Deps: []*debug.Module{
-			{Path: "example.org/app/tools", Replace: &debug.Module{Version: "v1.1.0"}},
-			{Path: "example.org/local", Version: "v1.2.0", Replace: &debug.Module{Path: "./local"}},
-		},
-	}
-	for path, want := range map[string]string{
-		"example.org/app/tools": "v1.1.0", "example.org/app/tools/ledger": "v1.1.0",
-		"example.org/app/toolset": "v1.0.0", "example.org/application": "(devel)", "example.org/local": "(devel)",
-	} {
-		if got := moduleVersion(info, path); got != want {
-			t.Errorf("%s: got %q, want %q", path, got, want)
-		}
 	}
 }
 
