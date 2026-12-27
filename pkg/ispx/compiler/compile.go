@@ -80,6 +80,7 @@ func WithCheckedExtension(register Option, alias, pkgPath string) Option {
 }
 
 // WithExtensionSpec installs a generated extension and its class import atomically.
+// An empty alias uses the package name from its declarations.
 func WithExtensionSpec(spec xgo.ExtensionSpec, alias string) Option {
 	return func(h *xgo.Host) error {
 		return h.RegisterClassExtension(projectEntry, alias, spec)

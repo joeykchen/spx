@@ -143,7 +143,7 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `player.Registration` 是 `func(ixgo2.Bindings)` 的别名。使用 `compiler.WithHost` 可以定制底层 XGo 宿主。选项按传入顺序生效。
 
-需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。假设生成的包名为 `ext`，下例在舞台和精灵脚本中引入 `extra`。普通 XGo 源文件仍需显式导入。
+需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。下例把生成的绑定包记为 `ext`，在舞台和精灵脚本中使用别名 `extra`。把别名改为 `""` 即可沿用扩展声明中的包名，即使导入路径以 `/v2` 结尾也一样。普通 XGo 源文件仍需显式导入。
 
 ```go
 opt := compiler.WithExtensionSpec(ext.ExtensionSpec(), "extra")

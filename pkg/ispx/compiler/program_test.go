@@ -518,14 +518,15 @@ func TestFailedReleaseKeepsMetadata(t *testing.T) {
 }
 
 func TestExtensionSpecRoundTrip(t *testing.T) {
-	const path = "example.org/ledger"
+	const path = "example.org/ledger/v2"
 	const key = path + ".Double"
 	adapter := func(multiplier int) any {
 		return ixgo2.HostFunc[func(int) int](func(f ixgo2.CallFrame) { f.SetInt(0, multiplier*f.Int(0)) })
 	}
 	src := xgo.ExtensionSpec{PackagePath: path, Declarations: "package ledger\nfunc Double(int) int",
 		Bindings: func() ixgo2.Bindings { return ixgo2.Bindings{key: adapter(2)} }}
-	opt := WithExtensionSpec(src, "ledger")
+	// The implicit import uses the declared name. Binding keys retain /v2.
+	opt := WithExtensionSpec(src, "")
 	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
 	data, err := MarshalBytecode(p)
 	if err != nil {
