@@ -37,7 +37,7 @@ node run.cjs ./generic-site 2 start /path/to/other-project
 
 驱动通过 runner.html 暴露的 initEngine、initGame、startGame 和 stopGame 控制生命周期。命令行测试均传入原始项目字节和时间戳。run.cjs、compare.cjs 和 wide.cjs 检查每次构建的所有输入字节、时间戳及 Wasm 实例复用情况。后两者还检查原样重启时的上传列表为空。
 
-- start 可以验证其他项目，测量从第一次引擎更新回调返回开始。运行结束后停止。
+- start 可验证其他项目。第一次引擎更新用作预热，之后至少要有一次更新。若项目自行以 0 退出，即便还没有测量帧，也会立即返回 `exitCode: 0`。非零退出或在持续采样模式中提前退出都会报错。
 - sand 适用于提供方法完成计数的 Sand 项目，等待模拟和绘制都已执行后再计时，不注入操作。
 - stress 在 sand 的基础上每 3.8 秒切换材料，向 SPX 输入快照提供鼠标位置，并发送真实的鼠标按下和释放事件。持续至少 10 秒时会检查提交的画笔指令中是否出现沙、水、岩三种颜色。
 

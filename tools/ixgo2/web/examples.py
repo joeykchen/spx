@@ -46,10 +46,11 @@ with (out/'examples.tsv').open('w', newline='') as f:
                     init=obj['history'][0]
                     measured=obj['measured']['updates']
                     def fmt(n): return '' if n is None else round(n,3)
-                    row.update(result='exit-ok' if proof else 'started',loadBuildMs=fmt(init['buildMs']),
-                        firstUpdateMs=fmt(init['updatesFirstMs']),updates=measured['count'],
+                    exited=obj.get('exitCode')==0
+                    row.update(result='exit-ok' if exited else 'started',loadBuildMs=fmt(init['buildMs']),
+                        firstUpdateMs=fmt(init.get('updatesFirstMs')),updates=measured['count'],
                         notes='SPX_CI_TEST_OK' if proof else ' | '.join(failures[:2])[:300])
-                    if not proof:
+                    if not exited:
                         row.update(updateHz=fmt(measured['hz']),frameGapP95ms=fmt(measured['p95ms']),
                                    callbackMeanMs=fmt(obj['callbackMeanMs']),callbackP95ms=fmt(obj['callbackP95Ms']))
             except subprocess.TimeoutExpired:

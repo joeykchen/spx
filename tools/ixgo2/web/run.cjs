@@ -92,8 +92,14 @@ function movePointer(milliseconds, dispatch) {
   }
 }
 
+let exitCode;
 const driver = ctx.connectBuilder(ctx,manifest,files,{
   waitForSand: sand, fail, getLogic,
+  onExit: code => {
+    // A startup check can finish before the first frame after warm-up.
+    if (mode !== 'start' || code !== 0) fail('unexpected game exit: ' + code);
+    exitCode = code;
+  },
   input: (elapsed, dispatch) => {if (driving) movePointer(duel ? performance.now()-sampleOrigin : elapsed,dispatch);},
   onFrame: elapsed => {
     if (duel && !sampleOrigin) return;
@@ -159,17 +165,17 @@ async function compareGame(initMs, start) {
 }
 
 async function observeGame(initMs) {
-  await until(() => performance.now() >= driver.started + seconds*1000, 'measurement', (seconds+10)*1000);
+  await until(() => exitCode === 0 || performance.now() >= driver.started + seconds*1000, 'measurement', (seconds+10)*1000);
   const measured = driver.stats(Infinity), latestWindow = driver.stats();
   const callback = callbackStats();
   const result = {mode:'builder-headless', scenario:mode, project:manifest.name, runtime:driver.marker, wasmHash, initMs,
-    files:manifest.files.length, measuredSeconds: measured.seconds, measured, latestWindow,
+    files:manifest.files.length, exitCode, measuredSeconds: measured.seconds, measured, latestWindow,
     perSecond: perSecond(measured.seconds),
     callbackMeanMs:callback.mean, callbackP95Ms:callback.p95,
     pointer: stress ? pointer : undefined,
     penRGB: stress ? [...colors].map(c=>'#'+c.toString(16).padStart(6,'0')) : undefined};
   log('First run', measured);
-  assert(measured.updates.count>0);
+  assert(exitCode === 0 || measured.updates.count > 0, 'no updates after warm-up');
   if (sand) assert(measured.ticks.count && measured.draws.count);
   return result;
 }
@@ -186,7 +192,7 @@ async function main() {
   const start = performance.now();
   await driver.start();
   assert.equal(driver.marker, 'builder-bytecode', 'expected ixgo2 Web host');
-  await until(() => driver.started, sand ? 'Sand method completion markers' : 'engine update');
+  await until(() => exitCode === 0 || driver.started, sand ? 'Sand method completion markers' : 'engine update');
   const result = duel ? await compareGame(initMs, start) : await observeGame(initMs);
   driving = false;
   await driver.stop();
