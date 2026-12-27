@@ -38,6 +38,12 @@ func TestOutputCommandAppliesDirectoryEnvironmentAndArguments(t *testing.T) {
 	t.Setenv("SPX_UTIL_TEST_VALUE", "inherited")
 	dir := t.TempDir()
 	argument := "literal spaces; $HOME"
+	// Getwd may preserve the caller's symlink spelling of the working directory.
+	sameDir := func(a, b string) bool {
+		first, errA := os.Stat(a)
+		second, errB := os.Stat(b)
+		return errA == nil && errB == nil && os.SameFile(first, second)
+	}
 	for _, override := range []bool{false, true} {
 		t.Run(fmt.Sprintf("override=%v", override), func(t *testing.T) {
 			options := CommandOptions{Env: []string{"SPX_UTIL_TEST_HELPER=output"}}
@@ -59,12 +65,7 @@ func TestOutputCommandAppliesDirectoryEnvironmentAndArguments(t *testing.T) {
 			if err := json.Unmarshal(output, &got); err != nil {
 				t.Fatalf("decode command output %q: %v", output, err)
 			}
-			// Getwd resolves the /var -> /private/var alias used by macOS temporary directories.
-			wantDir, err = filepath.EvalSymlinks(wantDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got) != 3 || got[0] != wantDir || got[1] != wantValue || got[2] != argument {
+			if len(got) != 3 || !sameDir(got[0], wantDir) || got[1] != wantValue || got[2] != argument {
 				t.Fatalf("command observations = %q, want [%q %q %q]", got, wantDir, wantValue, argument)
 			}
 		})
