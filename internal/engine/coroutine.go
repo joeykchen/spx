@@ -121,11 +121,38 @@ func SetRunWithoutScreenRefresh(enabled bool) (previous bool) {
 	return false
 }
 
+func RunWithoutScreenRefresh(call func()) {
+	if call == nil {
+		return
+	}
+	previous := SetRunWithoutScreenRefresh(true)
+	defer SetRunWithoutScreenRefresh(previous)
+	call()
+}
+
 func ShouldWaitNextFrame() bool {
 	if thread := scheduler.Caller(); thread != nil {
 		return thread.ShouldYield(warpBudget)
 	}
 	return true
+}
+
+// NewControlFlowWaiter keeps loop scheduling independent from the caller's
+// public control-flow functions. The generated host captures one script
+// thread and reuses this closure for every loop edge.
+func NewControlFlowWaiter() func() {
+	current := scheduler
+	thread := current.Caller()
+	if thread == nil {
+		return func() { WaitNextFrameIfNeeded() }
+	}
+	return func() {
+		if !thread.Warp() {
+			current.YieldLoopFor(thread)
+		} else if thread.ShouldYield(warpBudget) {
+			current.WaitNextFrameFor(thread)
+		}
+	}
 }
 
 // YieldLoop yields the calling coroutine at a loop edge unless warp mode allows it to continue.
@@ -178,6 +205,24 @@ func IsAbortThreadError(err any) bool {
 // IsStopThisScriptError identifies the signal caught by a procedure boundary.
 func IsStopThisScriptError(err any) bool {
 	return err == coroutine.ErrStopThisScript
+}
+
+func RunStopThisScript(call func()) {
+	if call == nil {
+		return
+	}
+	panicked := true
+	defer func() {
+		recovered := recover()
+		if !panicked {
+			return
+		}
+		if !IsStopThisScriptError(recovered) {
+			panic(recovered)
+		}
+	}()
+	call()
+	panicked = false
 }
 
 func resolveOwner(owner any) any {

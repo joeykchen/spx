@@ -26,3 +26,44 @@ const (
 func MainExecutionTimedOut(startedAt, now time.Time, timeout time.Duration) bool {
 	return !startedAt.IsZero() && now.Sub(startedAt) >= timeout
 }
+
+// Forever runs call until the current runtime stops the script.
+// The yield function is supplied by the host scheduler.
+func Forever(call func(), yield func()) {
+	if call == nil {
+		return
+	}
+	for {
+		call()
+		yield()
+	}
+}
+
+func Repeat(loopCount int, call func(), yield func()) {
+	if call == nil {
+		return
+	}
+	for range loopCount {
+		call()
+		yield()
+	}
+}
+
+func RepeatUntil(condition func() bool, call func(), yield func()) {
+	if call == nil || condition == nil {
+		return
+	}
+	for !condition() {
+		call()
+		yield()
+	}
+}
+
+func WaitUntil(condition func() bool, yield func()) {
+	if condition == nil {
+		return
+	}
+	for !condition() {
+		yield()
+	}
+}
