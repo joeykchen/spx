@@ -4,7 +4,6 @@
 package ispx
 
 import (
-	"errors"
 	"io/fs"
 
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
@@ -27,23 +26,7 @@ func Run(dir fs.FS) (int, error) {
 // otherwise it compiles sources. A broken publication never falls back to
 // source. Open runs no script code and does not change the resource mount.
 func Open(dir fs.FS) (*runtime.Program, error) {
-	if dir == nil {
-		return nil, fs.ErrInvalid
-	}
-	// Check for the sidecar first so an incomplete pair cannot be mistaken
-	// for either a legacy image or a source project.
-	for _, name := range [...]string{runtime.ManifestFile, runtime.BytecodeFile} {
-		_, err := fs.Lstat(dir, name)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if name == runtime.ManifestFile {
-			return (runtime.ReleaseHost{}).Open(dir)
-		}
-		return runtime.Open(dir)
-	}
-	return compiler.Open(dir)
+	return (runtime.ReleaseHost{}).OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
+		return compiler.Open(dir)
+	})
 }

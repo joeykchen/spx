@@ -2,7 +2,6 @@
 package compiler
 
 import (
-	"errors"
 	"io/fs"
 
 	"github.com/goplus/spx/v4/pkg/ispx/internal/hostgen"
@@ -10,7 +9,7 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
-const projectEntry = "main.spx"
+const projectEntry = hostgen.ProjectFile
 
 // NewHost returns independent bindings and declarations for low-level XGo use.
 // Most callers should use Compile with an optional WithExtension instead.
@@ -52,7 +51,7 @@ func WithExtensionSpec(spec xgo.ExtensionSpec, alias string) Option {
 
 var source = xgo.Builder[*ispx.Program]{
 	NewHost: hostgen.NewHost,
-	Check:   checkEntry,
+	Check:   hostgen.CheckEntry,
 	Wrap:    ispx.NewProgram,
 }
 
@@ -88,15 +87,6 @@ func (c *Compiler) Compile(files map[string][]byte) (*ispx.Program, error) {
 		c.editor = source.NewEditor()
 	}
 	return c.editor.Compile(files)
-}
-
-func checkEntry(files map[string][]byte) error {
-	for _, name := range []string{projectEntry, "main.xgo", "main.gop"} {
-		if _, ok := files[name]; ok {
-			return nil
-		}
-	}
-	return errors.New("project requires main.spx, main.xgo or main.gop")
 }
 
 // MarshalBytecode saves a published project. Both games and plain programs

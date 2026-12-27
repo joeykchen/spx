@@ -7,4 +7,4 @@ package ispx
 //ixgo:exclude PrepareInputRecording FinishInputRecording FinishInputRecordingJSON
 //ixgo:exclude PrepareInputReplay EncodeInputReplay DecodeInputReplay
 
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host -runtime -xgolib -o internal/hostgen -classpkg classes -- github.com/goplus/spx/v4/pkg/scratchcompat
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host -runtime -xgolib -o internal/hostgen -classpkg classes -classhooks SPX -- github.com/goplus/spx/v4/pkg/scratchcompat

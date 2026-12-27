@@ -121,6 +121,8 @@ import (
 
 通用宿主的 `player.Open` 和 `web.Bytecode` 兼容没有清单的旧镜像。要求完整发布目录时用 `(player.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(player.ReleaseHost{}).Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
 
+有扩展的宿主也可以调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有镜像的旧项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
+
 ### 每局独立的输出
 
 在 `RunMain` 或 `Instantiate` 前设置 `Program.InstanceConfig`。下例把脚本打印、标准流和未处理的脚本 panic 写入同一目标。复用代码时为每局配置自己的实例和写入器，运行期间不要修改共享的程序配置。

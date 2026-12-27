@@ -10,6 +10,17 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
+// ProjectFile identifies this project for implicit class imports.
+const ProjectFile = "main.spx"
+
+// CheckEntry optionally restricts a builder to the declared project or a plain main.
+func CheckEntry(files map[string][]byte) error {
+	return xgofront.CheckEntry(files, "main.spx")
+}
+
+// WithExtension installs an extension under its declared package name.
+func WithExtension(spec xgo.ExtensionSpec) xgo.Option { return spec.ForClass(ProjectFile, "") }
+
 //go:embed "api.zip"
 var ixgenArchive string
 

@@ -10,6 +10,7 @@ import (
 	spxfs "github.com/goplus/spx/v4/fs"
 	"github.com/goplus/spx/v4/pkg/ispx"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
+	"github.com/goplus/spx/v4/pkg/ispx/runtime"
 )
 
 func TestRunProject(t *testing.T) {
@@ -56,6 +57,14 @@ func TestRunProject(t *testing.T) {
 		"assets/name": {Data: []byte("image")},
 	}
 	run(game, "image")
+	// A broken sidecar is not a legacy project, even in the standalone player.
+	game[runtime.ManifestFile] = &fstest.MapFile{Mode: fs.ModeSymlink, Data: []byte("missing.json")}
+	if p, err := runtime.Open(game); err == nil || p != nil {
+		t.Fatal("player ignored a broken sidecar")
+	}
+	if p, err := ispx.Open(game); err == nil || p != nil {
+		t.Fatal("project loader ignored a broken sidecar")
+	}
 	broken := fstest.MapFS{"main.xgo": dir["main.xgo"], "assets/name": dir["assets/name"]}
 	for _, tc := range []struct{ image, manifest []byte }{
 		{data, []byte("bad")}, {nil, []byte("{}")}, {[]byte("bad"), nil},

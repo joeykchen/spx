@@ -25,7 +25,7 @@ type Registration = func(ixgo2.Bindings)
 // Open checks the release sidecar and assets when present. Older projects
 // containing just program.ixb still load without opening any source files.
 func Open(dir fs.FS, register ...Registration) (*Program, error) {
-	return (ReleaseHost{Registrations: register}).open(dir, true)
+	return (ReleaseHost{Registrations: register}).OpenProject(dir, nil)
 }
 
 // LoadBytecode links a trusted precompiled project. Registrations
@@ -103,10 +103,10 @@ func (h ReleaseHost) Inspect(data []byte, entries []string) (*ixgo2.Program, ixg
 // Load checks the sidecar and links without executing init. The Web runner
 // verifies assets in JavaScript before handing the image to Wasm.
 func (h ReleaseHost) Load(data, sidecar []byte) (*Program, error) {
-	return h.load(data, sidecar, nil)
+	return h.load(nil, data, sidecar)
 }
 
-func (h ReleaseHost) load(data, sidecar []byte, dir fs.FS) (*Program, error) {
+func (h ReleaseHost) load(dir fs.FS, data, sidecar []byte) (*Program, error) {
 	var m Release
 	if err := json.Unmarshal(sidecar, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", ManifestFile, err)
@@ -146,25 +146,15 @@ func (m Release) validate(h ReleaseHost, dir fs.FS) error {
 
 // Open verifies both the program and its resource set before returning a program.
 func (h ReleaseHost) Open(dir fs.FS) (*Program, error) {
-	return h.open(dir, false)
+	r := bundle.Reader[*Program]{Load: h.load}
+	return r.Open(dir, BytecodeFile, ManifestFile)
 }
 
-func (h ReleaseHost) open(dir fs.FS, allowLegacy bool) (*Program, error) {
-	if dir == nil {
-		return nil, fs.ErrInvalid
-	}
-	data, err := fs.ReadFile(dir, BytecodeFile)
-	if err != nil {
-		return nil, err
-	}
-	sidecar, err := fs.ReadFile(dir, ManifestFile)
-	if allowLegacy && errors.Is(err, fs.ErrNotExist) {
-		return h.LoadBytecode(data)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return h.load(data, sidecar, dir)
+// OpenProject also accepts legacy images. It calls source, if set, only
+// when neither the image nor the manifest exists.
+func (h ReleaseHost) OpenProject(dir fs.FS, source func(fs.FS) (*Program, error)) (*Program, error) {
+	r := bundle.Reader[*Program]{Load: h.load, LoadBytecode: h.LoadBytecode, OpenSource: source}
+	return r.Open(dir, BytecodeFile, ManifestFile)
 }
 
 var assets = bundle.Resources{Root: "assets", SkipHidden: true}
