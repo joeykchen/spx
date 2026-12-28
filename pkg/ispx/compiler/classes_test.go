@@ -3,12 +3,14 @@ package compiler
 import (
 	"io/fs"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/goplus/spx/v4"
+	"github.com/goplus/spx/v4/internal/core/project"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	hostrt "github.com/goplus/spx/v4/pkg/ispx/internal/hostgen/runtime"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
@@ -246,6 +248,57 @@ func Inspect(v any)(bool,string,int){
 	}
 	if s.call(t, "NextMarker").Int() != 3 {
 		t.Fatal("clone shared original state")
+	}
+}
+
+// Resolve fields through the same readers and sliders as stage monitors.
+// Reuse both closures across a script call to catch detached field copies.
+func TestClassMonitorWidths(t *testing.T) {
+	p := mustCompile(t, map[string][]byte{
+		"main.spx": []byte(`
+var (
+    count int64
+    ratio float32
+    level uint
+    score Score
+)
+count += 3
+ratio *= 2
+level++
+score -= 4
+`),
+		"score.xgo": []byte("package main\ntype Score int16\n"),
+	})
+	for _, program := range []*ispx.Program{p, reload(t, p)} {
+		g := mustGame(t, program)
+		target := reflect.ValueOf(g)
+		cases := []struct {
+			name  string
+			input float64
+			want  any
+		}{
+			{"count", 4294967296, int64(4294967299)},
+			{"ratio", 1.25, float32(2.5)},
+			{"level", 8, uint(9)},
+			{"score", 7, int16(3)},
+		}
+		readers := make([]func() any, len(cases))
+		for j, tc := range cases {
+			readers[j] = project.ResolveMemberValueEval(target, tc.name, 1)
+			set := project.ResolveMemberNumberSetter(target, tc.name, 1)
+			if readers[j] == nil || set == nil || !set(tc.input) {
+				t.Fatalf("monitor %s not writable (%T)", tc.name, g.XGoFieldPtr(tc.name))
+			}
+			if tc.name == "level" && set(-1) {
+				t.Fatal("unsigned slider accepted negative input")
+			}
+		}
+		g.MainEntry()
+		for j, tc := range cases {
+			if got := readers[j](); got != tc.want {
+				t.Errorf("%s: got %T(%v), want %T(%v)", tc.name, got, got, tc.want, tc.want)
+			}
+		}
 	}
 }
 
