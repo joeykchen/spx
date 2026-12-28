@@ -102,7 +102,7 @@ func TestResolveMemberTextEvalPreservesSourceValue(t *testing.T) {
 		t.Fatalf("field evaluation = %q, %#v, want 7, int", text, raw)
 	}
 
-	methodEval := ResolveMemberTextEval(target, "value", 0)
+	methodEval := ResolveMemberTextEval(target, "size", 0)
 	if methodEval == nil {
 		t.Fatal("expected method evaluator")
 	}
@@ -111,7 +111,7 @@ func TestResolveMemberTextEvalPreservesSourceValue(t *testing.T) {
 		t.Fatalf("method evaluation = %q, %#v, want 1.23, 1.234", text, raw)
 	}
 
-	explicitEval := ResolveMemberTextEval(target, "Value", 0)
+	explicitEval := ResolveMemberTextEval(target, "Size", 0)
 	if explicitEval == nil {
 		t.Fatal("expected explicit method evaluator")
 	}
@@ -126,9 +126,8 @@ func TestResolveMemberStringEvalAliasMethod(t *testing.T) {
 		name string
 		want string
 	}{
-		{name: "value", want: "1.23"},
-		{name: "single", want: "2.50"},
-		{name: "text", want: "level complete"},
+		{name: "size", want: "1.23"},
+		{name: "name", want: "level complete"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			eval := ResolveMemberStringEval(reflect.ValueOf(&fixture).Elem(), tt.name, 0)
@@ -144,7 +143,7 @@ func TestResolveMemberStringEvalAliasMethod(t *testing.T) {
 
 func TestResolveMemberStringEvalOriginalMethod(t *testing.T) {
 	fixture := memberEvalFixture{}
-	eval := ResolveMemberStringEval(reflect.ValueOf(&fixture).Elem(), "Value", 0)
+	eval := ResolveMemberStringEval(reflect.ValueOf(&fixture).Elem(), "Size", 0)
 	if eval == nil {
 		t.Fatal("expected eval function for original method")
 	}
@@ -267,7 +266,7 @@ func TestResolveMemberValueEvalField(t *testing.T) {
 
 func TestResolveMemberValueEvalAliasMethod(t *testing.T) {
 	fixture := memberEvalFixture{}
-	eval := ResolveMemberValueEval(reflect.ValueOf(&fixture).Elem(), "value", 0)
+	eval := ResolveMemberValueEval(reflect.ValueOf(&fixture).Elem(), "size", 0)
 	if eval == nil {
 		t.Fatal("expected eval function for aliased method")
 	}
@@ -278,7 +277,7 @@ func TestResolveMemberValueEvalAliasMethod(t *testing.T) {
 
 func TestResolveMemberValueEvalOriginalMethod(t *testing.T) {
 	fixture := memberEvalFixture{}
-	eval := ResolveMemberValueEval(reflect.ValueOf(&fixture).Elem(), "Value", 0)
+	eval := ResolveMemberValueEval(reflect.ValueOf(&fixture).Elem(), "Size", 0)
 	if eval == nil {
 		t.Fatal("expected eval function for original method")
 	}
@@ -328,10 +327,10 @@ func TestResolveMemberEvalCyclicEmbeddings(t *testing.T) {
 		if eval := ResolveMemberStringEval(target, "missing", 0); eval != nil {
 			t.Fatal("unexpected string evaluator for missing member")
 		}
-		if eval := ResolveMemberValueEval(target, "value", 0); eval == nil || eval() != 42 {
+		if eval := ResolveMemberValueEval(target, "costumeIndex", 0); eval == nil || eval() != 42 {
 			t.Fatal("cycle hid value getter")
 		}
-		if eval := ResolveMemberStringEval(target, "value", 0); eval == nil || eval() != "42" {
+		if eval := ResolveMemberStringEval(target, "costumeIndex", 0); eval == nil || eval() != "42" {
 			t.Fatal("cycle hid string getter")
 		}
 	}
@@ -505,6 +504,12 @@ func TestResolveMemberEvalSkipsNonStructEmbeddings(t *testing.T) {
 	}
 }
 
+// Shared tests use published getters on both native and player builds.
+func (f *memberEvalFixture) Size() float64     { return 1.234 }
+func (f *memberEvalFixture) Name() string      { return "level complete" }
+func (*CyclicMemberFixture) CostumeIndex() int { return 42 }
+
+// Arbitrary application methods are only available to the native lookup.
 func (f *memberEvalFixture) Value() float64 { return 1.234 }
 
 func (f *memberEvalFixture) Single() float32 { return 2.5 }
