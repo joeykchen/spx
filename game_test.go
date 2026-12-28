@@ -561,6 +561,36 @@ func TestPlayerCameraProperty(t *testing.T) {
 	}
 }
 
+func TestPlayerStageCamera(t *testing.T) {
+	shadow := &struct {
+		Game
+		Camera Camera
+	}{Camera: &propertyCamera{scale: 8}}
+	shadow.gamer = shadow
+	shadow.Game.Camera = &propertyCamera{scale: 2}
+	if got := shadow.GetTargetProperty("Camera", "zoom"); got.Float() != 8 {
+		t.Fatalf("project camera was shadowed by the stage: %v", got.Raw())
+	}
+	for _, stage := range []Gamer{&targetPropertyGame{}, &emptyScriptGame{}} {
+		g := stage.baseGame()
+		g.gamer = stage
+		camera := &propertyCamera{scale: 2.5}
+		g.Camera = camera
+		if got := g.GetTargetProperty("Camera", "zoom"); got.Float() != camera.scale {
+			t.Errorf("%T camera property = %v", stage, got.Raw())
+		}
+		eval := monitorEvalForTest(g.propertyRootValue(), "Camera", "zoom", ui.MonitorAppearanceDefault)
+		if eval == nil {
+			t.Errorf("%T missing camera monitor", stage)
+			continue
+		}
+		camera.scale++
+		if got := eval(); got.Text != "3.50" || got.Raw != camera.scale {
+			t.Errorf("%T camera monitor = %#v", stage, got)
+		}
+	}
+}
+
 func TestGameGetTargetPropertyMissing(t *testing.T) {
 	game := &targetPropertyGame{}
 	game.gamer = game

@@ -464,6 +464,15 @@ func resolvePropertyTarget(root reflect.Value, target string) (reflect.Value, in
 	}
 
 	val := coreproject.FindFieldPtr(root, target, 0)
+	// Camera belongs to the embedded Game, outside the project's fields.
+	// Only expose this public target after resolving script names.
+	if val == nil && target == "Camera" && root.CanAddr() && root.Addr().CanInterface() {
+		if stage, ok := reflect.TypeAssert[Gamer](root.Addr()); ok {
+			if game := stage.baseGame(); game != nil {
+				val = &game.Camera
+			}
+		}
+	}
 	if val == nil {
 		return reflect.Value{}, -1
 	}
