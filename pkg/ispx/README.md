@@ -27,7 +27,7 @@ func run(dir fs.FS) (int, error) {
 | 只有 `program.ixb` | 加载独立的 v1 镜像。历史格式需要用源码重新编译 |
 | 两者都没有 | 编译项目源码 |
 
-根包会链接编译器。始终使用源码时调用 `compiler.Open`。纯播放器导入 `pkg/ispx/runtime`，用 `player.Open` 加载带清单的发布包或独立镜像。要求清单时调用 `(player.ReleaseHost{}).Open(dir)`。图形项目仍需由桌面或 Web 宿主启动匹配的引擎，见[宿主入口](#选择宿主入口)。
+根包会链接编译器。始终使用源码时调用 `compiler.Open`。纯播放器导入 `pkg/ispx/runtime`，用 `player.Open` 加载带清单的发布包或独立镜像。要求清单时调用 `player.NewReleaseHost().Open(dir)`。图形项目仍需由桌面或 Web 宿主启动匹配的引擎，见[宿主入口](#选择宿主入口)。
 
 ## 运行桌面项目
 
@@ -127,7 +127,7 @@ import (
 
 导入包不会注册 JavaScript 全局函数。`web.Init` 显式发布 `ispx_build`、`ispx_start`、`ispx_stop` 和输入会话函数，Go 侧通过 `web.Build`、`web.Run` 和 `web.Shutdown` 管理。[Builder 宿主](web/bridge_js.go) 将 `web.Init` 换成 `web.InitBuilder`，额外注册 `xbuilder_set_username` 并设置 `ixgo2Runtime`。独立入口直接调用 `web.Main(compiler.New().Compile)` 或 `web.Main(web.Bytecode())`，它会完成 Builder 初始化并保持 Wasm 入口运行。
 
-通用宿主的 `player.Open` 和 `web.Bytecode` 支持单独加载没有清单的 v1 镜像。要求完整发布目录时用 `(player.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(player.ReleaseHost{}).Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
+通用宿主的 `player.Open` 和 `web.Bytecode` 支持单独加载没有清单的 v1 镜像。要求完整发布目录时用 `player.NewReleaseHost().Open(dir)`，只验证内存中的镜像和清单时用 `player.NewReleaseHost().Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
 
 有扩展的宿主也可以调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有 v1 镜像的项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
 
@@ -162,13 +162,15 @@ program, err := compiler.Open(dir, opt)
 
 可同时传入多个扩展。别名、包路径和绑定冲突时整个批次都会被拒绝。若宿主需要主动覆盖已有实现，可传入 `compiler.WithBindings` 或在自定义选项中调用 `h.AddPackage`。
 
-同时编译和发布项目时，`compiler.ProjectExtensions` 从同一组声明得到编译选项与播放配置。
+离线构建端可导入 `github.com/goplus/spx/v4/pkg/ispx/publish`。同时编译和发布项目时，`compiler.ProjectExtensions` 从同一组声明得到编译选项与播放配置。
 
 ```go
-opt, host := compiler.ProjectExtensions(ext.Extension().As("extra"))
-p, err := compiler.Open(dir, opt)
+opt, host, err := compiler.ProjectExtensions(ext.Extension().As("extra"))
 if err != nil { return err }
-pub, err := ixgo2.Publish(p.Code, host.Runtime())
+pin, err := publish.Write(dir, host, publish.Outputs{
+    Image: filepath.Join(dest, player.BytecodeFile),
+    Manifest: filepath.Join(dest, player.ManifestFile),
+}, opt)
 ```
 
 独立播放器只需要扩展的运行时子包。
@@ -178,9 +180,9 @@ host := player.NewReleaseHost(extRuntime.ExtensionSpec())
 program, err := host.Open(dir)
 ```
 
-发布时用 `host.Runtime().Inspect(data)` 从最终镜像确定启动入口。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
+`publish.Write` 从最终镜像确定启动入口，自动记录 SPX 和引擎版本，返回清单的 SHA-256 摘要 `pin`。发布目录 `dest` 应已创建，并由调用方复制 `assets` 资源。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
 
-也可直接填写 `ReleaseHost.Extensions`。手写适配器使用 `ExtraPaths`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
+`player.NewReleaseHost()` 创建带 SPX 资源规则和入口的播放器，扩展可通过 `host.Extensions` 设置。需要独立修改配置时先调用 `host.Clone()`。只需要可修改的底层链接器时使用 `host.Host.Clone()`。手写适配器使用 `ExtraPaths`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
 
 `Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
@@ -249,7 +251,7 @@ fmt.Println(*game.XGoFieldPtr("score").(*int)) // 42
 
 `XGoFieldPtr` 暴露标量字段的实时地址，具名整数和浮点字段保留底层位宽。监视器和滑块在原生与 Web 解释模式下共享这些地址。生成器只为已声明的框架类型生成 Web 属性读取方法，其中包括 `Camera.Zoom`。`GetTargetProperty("Camera", "zoom")` 和舞台监视器优先查找项目中同名的字段或精灵，再使用舞台相机。
 
-[离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Runtime())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
+[离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `publish.Write` 一次生成镜像、发布清单和可选的执行计划。清单记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
 
 生成器从 `gox.mod` 和启动入口推导[动态类](classes/classes_gen.go)。SPX 使用默认的类名、字段、克隆和分组四项能力。`classes.Game.Main` 通过 `XGot_Game_Main` 按声明顺序传入原始精灵。[精灵绑定](../../sprite_binding.go) 直接读取 `XGoClassName`，即使多个脚本共用同一个 Go 类型，也能按各自的类名加载资源。项目和精灵通过 [`XGoFieldPtr`](../../internal/core/project/reflect.go) 提供脚本字段的地址。
 

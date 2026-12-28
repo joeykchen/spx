@@ -29,7 +29,7 @@ func TestRunPublishedProject(t *testing.T) {
 	write("assets/file", "ready")
 	write("main.xgo", "import \"os\"\nfunc init(){os.Exit(23)}\nfunc main(){panic(1)}")
 	out := outputs{image: filepath.Join(dir, "program.ixb"), manifest: filepath.Join(dir, "program.ixb.json")}
-	if err := out.build(dir, ispx.ReleaseHost{}); err != nil {
+	if err := out.build(dir, ispx.NewReleaseHost()); err != nil {
 		t.Fatal(err)
 	}
 	write("main.xgo", "import \"os\"\nos.Exit(99)")
@@ -68,11 +68,11 @@ func TestReleasePreflight(t *testing.T) {
 		unwrap  uint64 = 2
 	)
 	var calls []int
-	host := ispx.ReleaseHost{
-		Name: "test", Adapters: ixgo2.Adapters{ExtraPaths: []string{"test/plugin"},
-			Registrations: []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }},
-			Contracts:     map[string]uint64{"report": forward}},
-	}
+	host := ispx.NewReleaseHost()
+	host.Spec.Name = "test"
+	host.ExtraPaths = []string{"test/plugin"}
+	host.Registrations = []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }}
+	host.Contracts = map[string]uint64{"report": forward}
 	publish := func() ispx.Release {
 		t.Helper()
 		if err := out.build(dir, host, compiler.WithBindings(host.Registrations[0])); err != nil {
@@ -105,7 +105,7 @@ func TestReleasePreflight(t *testing.T) {
 			t.Fatalf("program %p, error %v, want %q", p, err, hint)
 		}
 	}
-	reject(ispx.ReleaseHost{}, "host")
+	reject(ispx.NewReleaseHost(), "host")
 	if _, err := ispx.Open(root); err == nil {
 		t.Fatal("default desktop loader skipped release verification")
 	}
@@ -119,7 +119,7 @@ func TestReleasePreflight(t *testing.T) {
 		},
 		Contracts: maps.All(host.Contracts),
 	})
-	player.Name = host.Name
+	player.Spec.Name = host.Spec.Name
 	if _, err := player.Open(root); err != nil || len(calls) != 0 {
 		t.Fatal("failed to relink compatible extension", err, calls)
 	}

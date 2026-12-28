@@ -32,16 +32,15 @@ func WithExtensions(specs ...xgo.ExtensionSpec) Option {
 
 // ProjectExtensions selects the source and player settings from one list
 // of extensions generated with ixgo2gen ext -runtime.
-func ProjectExtensions(extensions ...xgo.ProjectExtension) (Option, ispx.ReleaseHost) {
-	opt, specs := hostgen.ProjectExtensions(extensions...)
-	return opt, ispx.NewReleaseHost(specs...)
+func ProjectExtensions(extensions ...xgo.ProjectExtension) (Option, ispx.ReleaseHost, error) {
+	opt, specs, err := hostgen.ProjectExtensions(extensions...)
+	if err != nil {
+		return nil, ispx.ReleaseHost{}, err
+	}
+	return opt, ispx.NewReleaseHost(specs...), nil
 }
 
-var source = xgo.Builder[*ispx.Program]{
-	NewHost: hostgen.NewHost,
-	Check:   hostgen.CheckEntry,
-	Wrap:    ispx.NewProgram,
-}
+var source = hostgen.NewBuilderFor(ispx.NewProgram)
 
 // ReadFiles selects entry files using the default project and class rules.
 func ReadFiles(dir fs.FS) (map[string][]byte, error) { return source.ReadFiles(dir) }
@@ -66,17 +65,4 @@ func New(opts ...Option) *xgo.Editor[*ispx.Program] {
 // retain their launch entry. Games can also be instantiated by the host.
 func MarshalBytecode(p *ispx.Program) ([]byte, error) {
 	return hostgen.MarshalBytecode(p.Code)
-}
-
-// OpenForRelease fingerprints exactly the source files and API archive used
-// by the configured compiler. It does not reread the project after compilation.
-func OpenForRelease(dir fs.FS, m *ispx.Release, opts ...Option) (*ispx.Program, error) {
-	if m == nil {
-		return nil, fs.ErrInvalid
-	}
-	p, inputs, err := source.OpenForRelease(dir, opts...)
-	if err == nil {
-		m.SourceSHA256, m.APISHA256 = inputs.SourceSHA256, inputs.APISHA256
-	}
-	return p, err
 }

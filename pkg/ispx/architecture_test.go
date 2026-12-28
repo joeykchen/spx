@@ -109,12 +109,13 @@ func TestRuntimeImports(t *testing.T) {
 
 // A single unconstrained method lookup retains every exported Go method.
 // Check the linked player, since import graphs include reflect for storage.
-func TestWebPlayerSymbols(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "player.wasm")
-	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-tags="+webmode.InterpreterTags, "-ldflags=-w", "-o", binary, "../../cmd/ispx/runtime")
+func webBinary(t *testing.T, target string) []byte {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "ispx.wasm")
+	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-tags="+webmode.InterpreterTags, "-ldflags=-w", "-o", binary, target)
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build player: %v\n%s", err, out)
+		t.Fatalf("build %s: %v\n%s", target, err, out)
 	}
 	data, err := os.ReadFile(binary)
 	if err != nil {
@@ -123,6 +124,23 @@ func TestWebPlayerSymbols(t *testing.T) {
 	if !bytes.Contains(data, []byte("/internal/engine/image.decodeProgram")) {
 		t.Fatal("missing bytecode decoder symbol")
 	}
+	if bytes.Contains(data, []byte("/internal/engine/image.encodeProgram")) {
+		t.Errorf("%s links the bytecode writer", target)
+	}
+	return data
+}
+
+func TestWebPreviewSymbols(t *testing.T) {
+	data := webBinary(t, "../../cmd/ispx")
+	for _, symbol := range []string{"/internal/hostgen/runtime.BindingContract", "/spx/v4/internal/release."} {
+		if bytes.Contains(data, []byte(symbol)) {
+			t.Errorf("source preview links %s", symbol)
+		}
+	}
+}
+
+func TestWebPlayerSymbols(t *testing.T) {
+	data := webBinary(t, "../../cmd/ispx/runtime")
 	for _, symbol := range []string{"reflect.(*rtype).MethodByName", "reflect.Value.MethodByName", "reflect.Value.Call", "reflect.Value.call", "reflect.callReflect"} {
 		if bytes.Contains(data, []byte(symbol)) {
 			t.Errorf("Web player links %s", symbol)

@@ -6,7 +6,6 @@
 package web
 
 import (
-	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,7 +34,7 @@ type Loader func(files map[string][]byte) (*ispx.Program, error)
 
 // Bytecode loads program.ixb with the supplied host bindings.
 func Bytecode(register ...ispx.Registration) Loader {
-	var host ispx.ReleaseHost
+	host := ispx.NewReleaseHost()
 	host.Registrations = register
 	return Published(host)
 }
@@ -157,22 +156,6 @@ var releaseSHA256 string
 func Published(host ispx.ReleaseHost) Loader {
 	host = host.Clone()
 	return func(files map[string][]byte) (*ispx.Program, error) {
-		data, ok := files[ispx.BytecodeFile]
-		if !ok {
-			return nil, fmt.Errorf("ispx: project requires %s", ispx.BytecodeFile)
-		}
-		delete(files, ispx.BytecodeFile)
-		sidecar, ok := files[ispx.ManifestFile]
-		if !ok {
-			if releaseSHA256 != "" {
-				return nil, fmt.Errorf("ispx: release requires %s", ispx.ManifestFile)
-			}
-			return host.LoadBytecode(data)
-		}
-		delete(files, ispx.ManifestFile)
-		if releaseSHA256 != "" && fmt.Sprintf("%x", sha256.Sum256(sidecar)) != releaseSHA256 {
-			return nil, fmt.Errorf("ispx: %s does not match this Wasm build", ispx.ManifestFile)
-		}
-		return host.Load(data, sidecar)
+		return host.LoadFiles(files, releaseSHA256)
 	}
 }

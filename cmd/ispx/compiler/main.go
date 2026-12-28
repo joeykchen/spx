@@ -6,4 +6,4 @@ import (
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
 )
 
-func main() { ispxbuild.Main(ispx.ReleaseHost{}) }
+func main() { ispxbuild.Main(ispx.NewReleaseHost()) }

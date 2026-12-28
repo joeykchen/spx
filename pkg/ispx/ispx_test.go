@@ -60,7 +60,7 @@ func TestRunProject(t *testing.T) {
 	if p, err := runtime.Open(game); err != nil || p == nil {
 		t.Fatalf("player failed to load a standalone image: %v", err)
 	}
-	if p, err := (runtime.ReleaseHost{}).Open(game); p != nil || !errors.Is(err, fs.ErrNotExist) {
+	if p, err := runtime.NewReleaseHost().Open(game); p != nil || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("expected a missing manifest, got %p, %v", p, err)
 	}
 	// A broken manifest must prevent loading even a valid standalone image.

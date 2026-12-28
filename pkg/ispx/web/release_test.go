@@ -20,8 +20,8 @@ func TestPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host := ispx.ReleaseHost{}
-	_, image, err := host.Runtime().Inspect(data)
+	host := ispx.NewReleaseHost()
+	_, image, err := host.Inspect(data)
 	if err != nil {
 		t.Fatal(err)
 	}

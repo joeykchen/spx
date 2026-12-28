@@ -2,25 +2,16 @@
 package ispxbuild
 
 import (
-	"cmp"
-	"crypto/sha256"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
 	"strings"
 
-	"github.com/goplus/spx/v4/internal/release"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
+	"github.com/goplus/spx/v4/pkg/ispx/publish"
 	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
-	"github.com/joeykchen/ixgo2/fsys"
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
-	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
 type outputs struct{ image, plan, manifest, tags string }
@@ -42,68 +33,13 @@ func Main(host ispx.ReleaseHost, opts ...compiler.Option) {
 }
 
 func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.Option) error {
-	dir, err := fsys.GuardOutputs(os.DirFS(project), o.image, o.plan, o.manifest)
-	if err != nil {
-		return err
-	}
-	var m ispx.Release
-	var p *ispx.Program
-	if o.manifest == "" {
-		p, err = compiler.Open(dir, opts...)
-	} else {
-		p, err = compiler.OpenForRelease(dir, &m, opts...)
-	}
-	if err != nil {
-		return err
-	}
-	pub, err := ixgo2.Publish(p.Code, host.Runtime())
-	if err != nil {
-		return err
-	}
-	m.Image = pub.Manifest
-	m.Host = cmp.Or(host.Name, "spx")
-	if o.manifest != "" {
-		if err := o.describe(dir, &m, host); err != nil {
-			return err
-		}
-	}
-	if o.plan != "" {
-		if err := fsys.WritePlan(o.plan, o.image, pub.Linked, m.Host); err != nil {
-			return err
-		}
-	}
-	if err := os.WriteFile(o.image, pub.Data, 0644); err != nil || o.manifest == "" {
-		return err
-	}
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(o.manifest, raw, 0644); err != nil {
-		return err
-	}
-	fmt.Printf("%x\n", sha256.Sum256(raw))
-	return nil
-}
-
-func (o outputs) describe(dir fs.FS, m *ispx.Release, host ispx.ReleaseHost) error {
-	meta := release.DefaultReleaseMeta()
-	info, _ := debug.ReadBuildInfo()
-	ix := bundle.ModuleVersion(info, "github.com/joeykchen/ixgo2")
-	m.Tools = map[string]string{
-		"go": runtime.Version(), "xgo": bundle.ModuleVersion(info, "github.com/goplus/xgo"),
-		"ixgo2": ix, "ixgo2gen": ix,
-		"spx": meta.SPXVersion, "engine": meta.Runtime.Version,
-	}
-	m.Extensions = map[string]string{}
-	for _, path := range host.ExtensionPaths() {
-		m.Extensions[path] = bundle.ModuleVersion(info, path)
-	}
-	m.Tags = []string{}
+	out := publish.Outputs{Image: o.image, Manifest: o.manifest, Plan: o.plan}
 	if o.tags != "" {
-		m.Tags = strings.Split(o.tags, ",")
+		out.Tags = strings.Split(o.tags, ",")
 	}
-	assets, err := ispx.AssetDigests(dir)
-	m.Assets = assets
+	pin, err := publish.Write(os.DirFS(project), host, out, opts...)
+	if err == nil && pin != "" {
+		fmt.Println(pin)
+	}
 	return err
 }

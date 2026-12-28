@@ -26,7 +26,7 @@ func Run(dir fs.FS) (int, error) {
 // otherwise it compiles sources. A broken publication never falls back to
 // source. Open runs no script code and does not change the resource mount.
 func Open(dir fs.FS) (*runtime.Program, error) {
-	return (runtime.ReleaseHost{}).OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
+	return runtime.NewReleaseHost().OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
 		return compiler.Open(dir)
 	})
 }

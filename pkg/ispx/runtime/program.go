@@ -34,23 +34,23 @@ func NewProgram(code *ixgo2.Program) *Program { return &Program{Code: code} }
 // RunMain starts a fresh game or executes a plain XGo entry point. A desktop
 // game continues to receive callbacks after main returns.
 func (p *Program) RunMain() (int, error) {
-	return p.execution().RunMain(p.configure, p.OnInstance)
+	return p.execution().RunMain(p.OnInstance)
 }
 
 // RunSession runs a project whose callbacks must stop when main returns.
 // It also aborts the instance if startup fails.
 func (p *Program) RunSession() (int, error) {
-	return p.execution().RunSession(p.configure, p.OnInstance)
+	return p.execution().RunSession(p.OnInstance)
 }
 
 // Instantiate creates an SPX game. Plain XGo programs use RunMain.
 // If initialization exits, it returns an *ixgo2.ExitError even for os.Exit(0).
 func (p *Program) Instantiate() (*classes.Game, error) {
-	return hostgen.Instantiate(p.execution(), p.configure, p.OnInstance)
+	return hostgen.Instantiate(p.execution(), p.OnInstance)
 }
 
 func (p *Program) execution() ixgo2.Execution {
-	return ixgo2.Execution{Code: p.Code, Config: p.InstanceConfig}
+	return ixgo2.Execution{Code: p.Code, Config: p.InstanceConfig, Setup: p.configure}
 }
 
 func (p *Program) configure(i *ixgo2.Instance) {

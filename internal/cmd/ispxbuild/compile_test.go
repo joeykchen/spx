@@ -29,14 +29,17 @@ func TestBuildPlan(t *testing.T) {
 		bind(b)
 	}
 	// Omitting a report must not let a compiler-only binding escape to the player.
-	if err := (outputs{image: out}).build(dir, ispx.ReleaseHost{}, compiler.WithBindings(bind)); err == nil {
+	if err := (outputs{image: out}).build(dir, ispx.NewReleaseHost(), compiler.WithBindings(bind)); err == nil {
 		t.Fatal("built a standalone image for an incompatible host")
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("wrote image before validating host: %v", err)
 	}
 	for i, path := range []string{"", plan} {
-		if err := (outputs{image: out, plan: path}).build(dir, ispx.ReleaseHost{Name: "test", Adapters: ixgo2.Adapters{Registrations: []ispx.Registration{register}}}, compiler.WithBindings(bind)); err != nil {
+		host := ispx.NewReleaseHost()
+		host.Spec.Name = "test"
+		host.Registrations = []ispx.Registration{register}
+		if err := (outputs{image: out, plan: path}).build(dir, host, compiler.WithBindings(bind)); err != nil {
 			t.Fatal(err)
 		}
 		if links != i+1 {
@@ -70,7 +73,7 @@ func TestOutputConflicts(t *testing.T) {
 	}
 	out := filepath.Join(dir, "program.ixb")
 	for _, paths := range [][2]string{{out, out}, {out, src}, {src, ""}} {
-		if err := (outputs{image: paths[0], plan: paths[1]}).build(dir, ispx.ReleaseHost{}); err == nil {
+		if err := (outputs{image: paths[0], plan: paths[1]}).build(dir, ispx.NewReleaseHost()); err == nil {
 			t.Fatalf("allowed conflicting outputs %q", paths)
 		}
 	}

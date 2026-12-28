@@ -508,14 +508,6 @@ func TestExitDuringInit(t *testing.T) {
 	}
 }
 
-func TestFailedReleaseKeepsMetadata(t *testing.T) {
-	m := ispx.Release{SourceSHA256: "old source", APISHA256: "old api"}
-	files := memfs.FS{"main.spx": []byte("missing()")}
-	if p, err := OpenForRelease(files, &m); p != nil || err == nil || m.SourceSHA256 != "old source" || m.APISHA256 != "old api" {
-		t.Fatal("failed compile published metadata", err, m)
-	}
-}
-
 func TestExtensionSpecRoundTrip(t *testing.T) {
 	const path = "example.org/ledger/v2"
 	const key = path + ".Double"
@@ -531,7 +523,15 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 		Contracts:   maps.All(map[string]uint64{key: 1}),
 	}}
 	pairs := []xgo.ProjectExtension{{Source: src, Runtime: specs[0]}}
-	opt, host := ProjectExtensions(pairs...)
+	invalid := pairs[0]
+	invalid.Runtime.PackagePath = "example.org/other"
+	if opt, host, err := ProjectExtensions(pairs[0], invalid); err == nil || opt != nil || host.Wrap != nil {
+		t.Fatal("invalid pair yielded a usable host", err)
+	}
+	opt, host, err := ProjectExtensions(pairs...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	clear(pairs)
 	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
 	data, err := MarshalBytecode(p)
@@ -541,7 +541,7 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 	if paths := host.ExtensionPaths(); !slices.Equal(paths, []string{path}) {
 		t.Fatal(paths)
 	}
-	_, manifest, err := host.Runtime().Inspect(data)
+	_, manifest, err := host.Inspect(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 	if manifest.Target != "js/wasm" {
 		t.Fatal(manifest.Target)
 	}
-	override := host
+	override := host.Clone()
 	override.Registrations = []ispx.Registration{func(b ixgo2.Bindings) {
 		if b[key] == nil {
 			t.Fatal("registration ran before the generated extension")
@@ -559,14 +559,14 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 		b[key] = adapter(4)
 	}}
 	override.Contracts = map[string]uint64{key: 2}
-	target := override.Runtime()
+	target := override.Host.Clone()
 	target.Entries = []string{"main"}
 	changed, m, err := target.Inspect(data)
 	if err != nil || !slices.Equal(m.Entries, []string{"main"}) ||
 		!slices.ContainsFunc(m.Imports, func(r ixgo2.BindingRequirement) bool { return r.Name == key && r.Contract == 2 }) {
 		t.Fatal("missing private overrides", m.Entries, err)
 	}
-	if _, again, err := host.Runtime().Inspect(data); err != nil || !slices.Equal(again.Imports, manifest.Imports) || !slices.Equal(again.Entries, manifest.Entries) {
+	if _, again, err := host.Inspect(data); err != nil || !slices.Equal(again.Imports, manifest.Imports) || !slices.Equal(again.Entries, manifest.Entries) {
 		t.Fatal("override leaked to the original publisher", err)
 	}
 	q, err := host.LoadBytecode(data)
