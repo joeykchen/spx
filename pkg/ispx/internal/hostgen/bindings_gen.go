@@ -56,6 +56,25 @@ func MarshalBytecode(p *ixgo2.Program) ([]byte, error) {
 	return ixgo2.MarshalEntryPoints(p, ixgenRuntime.EntryPoints(p)...)
 }
 
+const ixgenSliceHelper = `
+func ixgenArguments(items []any) []any {
+	var out []any
+	for i, item := range items {
+		if obj, ok := item.(interface{ XgoNative() any }); ok {
+			if out == nil {
+				out = make([]any, len(items))
+				copy(out, items)
+			}
+			out[i] = obj.XgoNative()
+		}
+	}
+	if out == nil {
+		return items
+	}
+	return out
+}
+`
+
 // Bindings returns native bindings with their script declarations.
 func Bindings() ixgo2.Bindings {
 	b := ixgenRuntime.Bindings()
@@ -260,26 +279,9 @@ func ixgenArgument(v any) any {
 	return v
 }
 
-func XgoWrapList(v any) List { return List{native: v} }
-func (p *List) XgoClone()    { p.InitFrom(p) }
-func (p *List) XgoPtr() any  { return XgoWatchList(&p.native) }
-func ixgenArguments(items []any) []any {
-	var out []any
-	for i, item := range items {
-		if obj, ok := item.(interface{ XgoNative() any }); ok {
-			if out == nil {
-				out = make([]any, len(items))
-				copy(out, items)
-			}
-			out[i] = obj.XgoNative()
-		}
-	}
-	if out == nil {
-		return items
-	}
-	return out
-}
-
+func XgoWrapList(v any) List   { return List{native: v} }
+func (p *List) XgoClone()      { p.InitFrom(p) }
+func (p *List) XgoPtr() any    { return XgoWatchList(&p.native) }
 func (p *List) Init(a0 ...any) { p.native = XgoListInit(p.native, ixgenArguments(a0)) }
 func (p *List) XgoAddress() any {
 	if p == nil {
@@ -360,7 +362,7 @@ func NewList(a0 ...any) List { return XgoWrapList(XgoNewList(ixgenArguments(a0))
 func NewValue(v any) Value   { return Value{native: XgoRaw(v)} }
 
 type ShapeGetter interface{ XgoNative() any }
-`, "runtime_control.go": `package spx
+` + ixgenSliceHelper, "runtime_control.go": `package spx
 
 import (
 	engine "github.com/goplus/spx/v4/internal/engine"
@@ -458,29 +460,12 @@ import (
 
 type List = spx.List
 
-func Compare(a0 any, a1 any) int { return XgoCompare(spx.XgoRaw(a0), spx.XgoRaw(a1)) }
-func Equal(a0 any, a1 any) bool  { return XgoEqual(spx.XgoRaw(a0), spx.XgoRaw(a1)) }
-func ListIndex(a0 any) int       { return XgoListIndex(spx.XgoRaw(a0)) }
-func ixgenArguments(items []any) []any {
-	var out []any
-	for i, item := range items {
-		if obj, ok := item.(interface{ XgoNative() any }); ok {
-			if out == nil {
-				out = make([]any, len(items))
-				copy(out, items)
-			}
-			out[i] = obj.XgoNative()
-		}
-	}
-	if out == nil {
-		return items
-	}
-	return out
-}
-
+func Compare(a0 any, a1 any) int  { return XgoCompare(spx.XgoRaw(a0), spx.XgoRaw(a1)) }
+func Equal(a0 any, a1 any) bool   { return XgoEqual(spx.XgoRaw(a0), spx.XgoRaw(a1)) }
+func ListIndex(a0 any) int        { return XgoListIndex(spx.XgoRaw(a0)) }
 func NewList(a0 ...any) List      { return spx.XgoWrapList(XgoNewList(ixgenArguments(a0))) }
 func Rand(a0 any, a1 any) float64 { return XgoRand(spx.XgoRaw(a0), spx.XgoRaw(a1)) }
-`, "backdrop.go": `/*
+` + ixgenSliceHelper, "backdrop.go": `/*
  * Copyright (c) 2026 The XGo Authors (xgo.dev). All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");

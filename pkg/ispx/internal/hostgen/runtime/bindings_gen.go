@@ -21,10 +21,10 @@ func ixgenBuildBindings() ixgo2.Bindings {
 	ixgenTable := make(ixgo2.Bindings, 379)
 	ixgenStore(ixgenTable, "github.com/goplus/spx/v4.List", ixgo2.WrappedType[spx.List](nil, nil))
 	ixgenStore(ixgenTable, "github.com/goplus/spx/v4.Value", ixgo2.WrappedType[spx.Value](ixgenPack1, spx.NewValue))
-	ixgenStore(ixgenTable, "github.com/goplus/spx/v4", ixgo2.SourceFingerprint("0fedfb21ec143817ee9ebb91e068c3b0485fe707b426b5c5d74995e48964fa47"))
+	ixgenStore(ixgenTable, "github.com/goplus/spx/v4", ixgo2.SourceFingerprint("a25019475ddc5d55a1bae5fd94373f80fe8d0a9818afe2369f8f08f0311712f5"))
 	ixgenStore(ixgenTable, "github.com/goplus/spx/v4/internal/core/scratch", ixgo2.SourceFingerprint("bfa61d7c30408df3a3f4c822ac272505b91b647449fe3b90841c2f78640f43a0"))
-	ixgenStore(ixgenTable, "github.com/goplus/spx/v4/pkg/scratchcompat", ixgo2.SourceFingerprint("a0a1132f7c4e28ee088d82c2bddce2c1e5871dd2efec5b74787a2062a77a8fcd"))
-	ixgenStore(ixgenTable, "github.com/goplus/spx/v4.XGot_Game_Main", ixgo2.HostFunc[func(any, ...any)](ixgo2.ClassModel{New: XgoNew, Lookup: classes.Lookup, Register: classes.Register, Group: classes.BindGroup}.Mount))
+	ixgenStore(ixgenTable, "github.com/goplus/spx/v4/pkg/scratchcompat", ixgo2.SourceFingerprint("4dacb63b32012910ad0fa46ae9924368f7ea1443e74bca241678d5bb69a157e6"))
+	ixgenStore(ixgenTable, "github.com/goplus/spx/v4.XGot_Game_Main", ixgo2.BindClasses(ixgo2.ClassModel{New: XgoNew, Lookup: classes.Lookup, Register: classes.Register, Group: classes.BindGroup}))
 	ixgenStore(ixgenTable, "github.com/goplus/spx/v4.XgoNew", ixgo2.HostSpec{GoFunc: XgoNew, Invoke: func(f ixgo2.CallFrame) {
 		f.SetAny(0, XgoNew(ixgo2.HostSlice[string](f, 0)...))
 	}})
@@ -786,7 +786,7 @@ var ixgenContracts = [...]struct {
 	{"github.com/goplus/spx/v4.Rand__0", 0x5879effd5bef8c7e}, {"github.com/goplus/spx/v4.Rand__1", 0xcc1c13fcc181d09f}, {"github.com/goplus/spx/v4.ResetRandomSeed", 0xaf3a4c83caa87558},
 	{"github.com/goplus/spx/v4.Sched", 0x40366d44e818e212}, {"github.com/goplus/spx/v4.SchedNow", 0xf44fd77c8ac00808}, {"github.com/goplus/spx/v4.SetRandomSeed", 0xe03ad4a36ab88388},
 	{"github.com/goplus/spx/v4.SetRunWithoutScreenRefresh", 0x4a288f507c807585}, {"github.com/goplus/spx/v4.TimeSinceLevelLoad", 0x2527d6a5ff965813}, {"github.com/goplus/spx/v4.Value", 0x9adb0243f07751bf},
-	{"github.com/goplus/spx/v4.XGot_Game_Main", 0xb7d2de38fd0a16e9}, {"github.com/goplus/spx/v4.XgoCameraChangeXYpos", 0xec4f6d88b15824ac}, {"github.com/goplus/spx/v4.XgoCameraFollow__0", 0x9df725a0250e04ce},
+	{"github.com/goplus/spx/v4.XGot_Game_Main", 0xfa1d3c37f0a40310}, {"github.com/goplus/spx/v4.XgoCameraChangeXYpos", 0xec4f6d88b15824ac}, {"github.com/goplus/spx/v4.XgoCameraFollow__0", 0x9df725a0250e04ce},
 	{"github.com/goplus/spx/v4.XgoCameraFollow__1", 0x44653b8bc0d2ffb8}, {"github.com/goplus/spx/v4.XgoCameraSetXYpos", 0xebdfba170a02373a}, {"github.com/goplus/spx/v4.XgoCameraSetZoom", 0x2ceb1fd6c6446b5b},
 	{"github.com/goplus/spx/v4.XgoCameraViewportRect", 0xf2ec0e712ccee307}, {"github.com/goplus/spx/v4.XgoCameraXpos", 0xce87a02ac533a66a}, {"github.com/goplus/spx/v4.XgoCameraYpos", 0x63fd167ea16537e7},
 	{"github.com/goplus/spx/v4.XgoCameraZoom", 0x26bb9ab8c46acad4}, {"github.com/goplus/spx/v4.XgoCompare", 0xa87ab8f72e9ba1e8}, {"github.com/goplus/spx/v4.XgoEqual", 0x1cf141d29a5c1ce6},
