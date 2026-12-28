@@ -160,6 +160,7 @@ if len(log_path.read_text(encoding="utf-8").splitlines()) == int(os.environ.get(
                 "./internal/engine/wrap", "./internal/engine/coroutine", "./pkg/ispx", "./cmd/ispx",
                 "./pkg/ispx/classes", "./pkg/ispx/compiler", "./pkg/ispx/runtime", "./pkg/ispx/web",
             ],
+            "coverage-web-player.out": [".", "./internal/core/project", "./pkg/ispx/classes"],
             "coverage-web-touch.out": ["."],
             "coverage-web-engine.out": ["./internal/engine"],
         },
@@ -214,6 +215,9 @@ if len(log_path.read_text(encoding="utf-8").splitlines()) == int(os.environ.get(
                         options.append('-exec=bash "/mock/go root/lib/wasm/go_js_wasm_exec"')
                     if suite == "web" and profile == "coverage-web.out":
                         options.append("-timeout=1m")
+                    if profile == "coverage-web-player.out":
+                        options.extend(["-tags", "ixgo2_noreflect,ixgo2_nomemo,spx_interpreter",
+                                        "-run", "^Test(Player|ResolveMember)"])
                     if profile == "coverage-packmode.out":
                         options.extend(["-tags", "packmode"])
                     elif suite in ("native", "codegen"):

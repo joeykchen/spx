@@ -70,6 +70,9 @@ case "${1:-}" in
       ./internal/core/project ./internal/gdengine/binding/web ./internal/gdengine/impl \
       ./internal/engine/wrap ./internal/engine/coroutine ./pkg/ispx ./cmd/ispx \
       ./pkg/ispx/classes ./pkg/ispx/compiler ./pkg/ispx/runtime ./pkg/ispx/web
+    # Exercise the generated monitor getters and script-only clone path under player tags.
+    covered_web_test coverage-web-player.out -tags ixgo2_noreflect,ixgo2_nomemo,spx_interpreter \
+      -run '^Test(Player|ResolveMember)' . ./internal/core/project ./pkg/ispx/classes
     covered_web_test coverage-web-touch.out -run '^Test(TouchSubscriptions|WebLiteralAssetLookup$)' .
     # These engine tests run in Node without a Godot host.
     covered_web_test coverage-web-engine.out \

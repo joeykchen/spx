@@ -79,8 +79,9 @@ consumer together when changing them.
 - `ci/test_go.sh` runs native Go tests in the root module and forwards Go test arguments.
   Its optional leading `--cover` flag uses the selected test packages as the `-coverpkg` list.
 - `ci/test_go_coverage.sh <suite>` runs the `web`, `web-process`, `tools`, `codegen`, `native`, `macos`, or `windows` suite with atomic coverage. Web suites select `js/wasm` and the Go WebAssembly executor automatically. After all tests succeed, `compact-coverage` merges duplicate blocks in each profile, retaining zero-hit blocks and summing execution counts. Only then does the script report the profiles as newline-separated paths through the `coverage` step output when `GITHUB_OUTPUT` is set.
-- `web` includes `cmd/ispx` and `pkg/ispx` and its class, compiler, runtime and Web packages in `coverage-web.out`. It also runs
-  host-independent engine lifecycle tests in `coverage-web-engine.out`,
+- `web` includes `cmd/ispx` and `pkg/ispx` and its class, compiler, runtime and Web packages in `coverage-web.out`.
+  `coverage-web-player.out` uses the interpreter build tags to check monitor getters and sprite cloning.
+  The suite also runs host-independent engine lifecycle tests in `coverage-web-engine.out`,
   including the public Web exit path and repeated resets. Full engine startup tests
   require a Godot JavaScript host and are not part of this Node suite.
 - `native` runs the selected root-module packages with cross-package
