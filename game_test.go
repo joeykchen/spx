@@ -323,13 +323,6 @@ type targetLookupSprite struct {
 
 func (*targetLookupSprite) Main() {}
 
-type propertyCamera struct {
-	Camera
-	scale float64
-}
-
-func (c *propertyCamera) Zoom() float64 { return c.scale }
-
 type targetPropertyGame struct {
 	Game
 	StageScore int
@@ -542,46 +535,47 @@ func TestPlayerGetTargetPropertyTargetMethod(t *testing.T) {
 }
 
 func TestPlayerCameraProperty(t *testing.T) {
+	setupCameraTestMgr(t)
 	g := &targetPropertyGame{}
 	g.gamer = g
-	if got := g.GetTargetProperty("Lens", "zoom"); got.Raw() != nil {
-		t.Fatalf("nil camera returned %v", got.Raw())
-	}
-	g.Lens = (*propertyCamera)(nil)
-	if got := g.GetTargetProperty("Lens", "zoom"); got.Raw() != nil {
-		t.Fatalf("typed nil camera returned %v", got.Raw())
-	}
-	c := &propertyCamera{scale: 2.5}
-	g.Lens = c
-	for _, name := range []string{"zoom", "Zoom"} {
-		if got := g.GetTargetProperty("Lens", name); got.Float() != c.scale {
-			t.Fatalf("camera %s = %v, want %v", name, got.Raw(), c.scale)
+	g.displayState.WindowScale = 2
+	for _, lens := range []Camera{nil, (*cameraImpl)(nil)} {
+		g.Lens = lens
+		if got := g.GetTargetProperty("Lens", "zoom"); got.Raw() != nil {
+			t.Fatalf("nil camera %T returned %v", lens, got.Raw())
 		}
-		c.scale++
+	}
+	g.Lens = &cameraImpl{g: &g.Game}
+	g.Lens.SetZoom(2.5)
+	for _, name := range []string{"zoom", "Zoom"} {
+		if got := g.GetTargetProperty("Lens", name); got.Float() != 2.5 {
+			t.Fatalf("camera %s = %v, want 2.5", name, got.Raw())
+		}
 	}
 }
 
 func TestPlayerStageCamera(t *testing.T) {
+	setupCameraTestMgr(t)
 	shadow := &struct {
 		Game
-		Camera Camera
-	}{Camera: &propertyCamera{scale: 8}}
+		Camera targetPropertyActor
+	}{Camera: targetPropertyActor{Score: 8}}
 	shadow.gamer = shadow
-	shadow.Game.Camera = &propertyCamera{scale: 2}
-	if got := shadow.GetTargetProperty("Camera", "zoom"); got.Float() != 8 {
-		t.Fatalf("project camera was shadowed by the stage: %v", got.Raw())
+	if got := shadow.GetTargetProperty("Camera", "Score"); got.Int() != 8 {
+		t.Fatalf("project field was shadowed by the stage: %v", got.Raw())
 	}
 	for _, stage := range []Gamer{&targetPropertyGame{}, &emptyScriptGame{}} {
 		g := stage.baseGame()
 		g.gamer = stage
-		camera := &propertyCamera{scale: 2.5}
-		g.Camera = camera
+		g.displayState.WindowScale = 2
+		g.Camera = &cameraImpl{g: g}
+		g.Camera.SetZoom(2.5)
 		for _, name := range []string{"camera", "lifecycle", "Cache"} {
 			if _, from := resolvePropertyTarget(g.propertyRootValue(), name); from >= 0 {
 				t.Errorf("%T exposed internal target %q", stage, name)
 			}
 		}
-		if got := g.GetTargetProperty("Camera", "zoom"); got.Float() != camera.scale {
+		if got := g.GetTargetProperty("Camera", "zoom"); got.Float() != 2.5 {
 			t.Errorf("%T camera property = %v", stage, got.Raw())
 		}
 		eval := monitorEvalForTest(g.propertyRootValue(), "Camera", "zoom", ui.MonitorAppearanceDefault)
@@ -589,8 +583,8 @@ func TestPlayerStageCamera(t *testing.T) {
 			t.Errorf("%T missing camera monitor", stage)
 			continue
 		}
-		camera.scale++
-		if got := eval(); got.Text != "3.50" || got.Raw != camera.scale {
+		g.Camera.SetZoom(3.5)
+		if got := eval(); got.Text != "3.50" || got.Raw != 3.5 {
 			t.Errorf("%T camera monitor = %#v", stage, got)
 		}
 	}
