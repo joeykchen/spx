@@ -39,7 +39,14 @@ func TestPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req := image.Imports[0]
+	host.Contracts = map[string]uint64{req.Name: req.Contract}
 	load := Published(host)
+	host.Contracts[req.Name]++
+	if _, err := host.Load(data, raw); err == nil {
+		t.Fatal("contract mutation must invalidate a new load")
+	}
+
 	if _, err := load(map[string][]byte{"program.ixb": data}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +66,7 @@ func TestPublished(t *testing.T) {
 	if _, err := load(files); err != nil || len(files) != 1 {
 		t.Fatal(err, len(files))
 	}
+	delete(host.Contracts, req.Name)
 	m.Image.Entries = []string{"main"}
 	raw, _ = json.Marshal(m)
 	if _, err := host.Load(data, raw); err == nil {

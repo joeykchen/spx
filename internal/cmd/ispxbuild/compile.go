@@ -56,13 +56,6 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 	if err != nil {
 		return err
 	}
-	if o.manifest == "" && o.plan == "" {
-		data, err := compiler.MarshalBytecode(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(o.image, data, 0644)
-	}
 	pub, err := ixgo2.Publish(p.Code, host.Publisher())
 	if err != nil {
 		return err

@@ -28,11 +28,18 @@ func TestBuildPlan(t *testing.T) {
 		links++
 		bind(b)
 	}
+	// Omitting a report must not let a compiler-only binding escape to the player.
+	if err := (outputs{image: out}).build(dir, ispx.ReleaseHost{}, compiler.WithBindings(bind)); err == nil {
+		t.Fatal("built a standalone image for an incompatible host")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("wrote image before validating host: %v", err)
+	}
 	for i, path := range []string{"", plan} {
 		if err := (outputs{image: out, plan: path}).build(dir, ispx.ReleaseHost{Name: "test", Registrations: []ispx.Registration{register}}, compiler.WithBindings(bind)); err != nil {
 			t.Fatal(err)
 		}
-		if links != i {
+		if links != i+1 {
 			t.Fatalf("plan %q: linked %d times", path, links)
 		}
 	}

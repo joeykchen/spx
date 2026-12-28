@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -154,6 +155,7 @@ var releaseSHA256 string
 // Published checks a release before running the game. Generic builds also
 // accept a standalone image in the current format.
 func Published(host ispx.ReleaseHost) Loader {
+	host.Contracts = maps.Clone(host.Contracts)
 	host.Extensions = slices.Clone(host.Extensions)
 	host.ExtensionSpecs = slices.Clone(host.ExtensionSpecs)
 	host.Registrations = slices.Clone(host.Registrations)
