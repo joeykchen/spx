@@ -421,6 +421,20 @@ func TestBuildPinnedProjectUsesConfigOverlay(t *testing.T) {
 	}
 }
 
+func TestRunPortableConfigRejectsDanglingManifest(t *testing.T) {
+	roots := testRoots(t)
+	writeTestFile(t, filepath.Join(roots.AssetDir, "index.json"), "{}")
+	writeTestBytecode(t, roots.ProjectDir, "func main() {}")
+	if err := os.Symlink("missing.json", filepath.Join(roots.ProjectDir, ispx.ManifestFile)); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	configDir := makePortableConfigTestDir(t, roots.SessionDir)
+	env := append(testEnv(t, roots), portableConfigTestEnv(t, configDir)...)
+	if code, err := Run(env, ispx.Open); code != 1 || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Run with dangling manifest = (%d, %v), want a load error", code, err)
+	}
+}
+
 func TestRunRejectsInvalidEnvironment(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -484,6 +498,19 @@ func testEnv(t *testing.T, roots interpsession.Roots) []string {
 		t.Fatal(err)
 	}
 	return env
+}
+
+func writeTestBytecode(t *testing.T, dir, source string) {
+	t.Helper()
+	p, err := compiler.Compile(map[string][]byte{"main.xgo": []byte(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := compiler.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, ispx.BytecodeFile), string(data))
 }
 
 func writeTestFile(t *testing.T, name, content string) {

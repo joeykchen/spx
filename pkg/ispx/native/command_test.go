@@ -211,15 +211,7 @@ func main() { panic("main must not run") }
 				roots := testRoots(t)
 				writeTestFile(t, filepath.Join(roots.AssetDir, "index.json"), "{}")
 				if mode == "bytecode" {
-					p, err := compiler.Compile(map[string][]byte{"main.xgo": []byte(tt.source)})
-					if err != nil {
-						t.Fatal(err)
-					}
-					data, err := compiler.MarshalBytecode(p)
-					if err != nil {
-						t.Fatal(err)
-					}
-					writeTestFile(t, filepath.Join(roots.ProjectDir, "program.ixb"), string(data))
+					writeTestBytecode(t, roots.ProjectDir, tt.source)
 					writeTestFile(t, filepath.Join(roots.ProjectDir, "main.xgo"), "invalid source")
 				} else {
 					writeTestFile(t, filepath.Join(roots.ProjectDir, "main.xgo"), tt.source)

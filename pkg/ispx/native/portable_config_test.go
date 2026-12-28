@@ -87,8 +87,11 @@ func TestPortableConfigFSHidesAbsentConfig(t *testing.T) {
 	if _, err := overlayFS.Open(".config/child"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Open(.config/child) error = %v, want not exist", err)
 	}
-	if _, err := overlayFS.Lstat(".config"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := fs.Lstat(overlayFS, ".config"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Lstat exposed hidden .config: %v", err)
+	}
+	if _, err := fs.ReadLink(overlayFS, ".config"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadLink exposed hidden .config: %v", err)
 	}
 	for _, entry := range mustReadDir(t, overlayFS) {
 		if isPortableConfigName(entry.Name()) {
@@ -197,7 +200,7 @@ func TestLoadPortableConfigOverlayRejectsIncompleteEnvironment(t *testing.T) {
 
 func TestPortableConfigFSDelegationAndMetadata(t *testing.T) {
 	base := fstest.MapFS{
-		".config":        {Data: []byte("live config")},
+		".config":        {Mode: fs.ModeSymlink, Data: []byte("main.spx")},
 		"main.spx":       {Data: []byte("game source")},
 		"main-link":      {Mode: fs.ModeSymlink, Data: []byte("main.spx")},
 		"nested/.config": {Data: []byte("nested config")},
@@ -224,13 +227,22 @@ func TestPortableConfigFSDelegationAndMetadata(t *testing.T) {
 		!info.ModTime().IsZero() || info.IsDir() || info.Sys() != nil {
 		t.Errorf("synthetic config metadata = %#v", info)
 	}
-	info, err = overlay.Lstat(".config")
+	info, err = fs.Lstat(overlay, ".config")
 	if err != nil || info.Size() != int64(len(want)) || info.Mode() != 0o444 {
 		t.Fatalf("Lstat(.config) = %v, %v; want snapshot metadata", info, err)
 	}
-	info, err = overlay.Lstat("main-link")
+	if _, err := fs.ReadLink(overlay, ".config"); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("ReadLink(.config) = %v, want a regular snapshot", err)
+	}
+	if _, err := fs.ReadLink(overlay, ".config/child"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ReadLink(.config/child) = %v, want not exist", err)
+	}
+	info, err = fs.Lstat(overlay, "main-link")
 	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
 		t.Fatalf("Lstat(main-link) = %v, %v; want symlink metadata", info, err)
+	}
+	if target, err := fs.ReadLink(overlay, "main-link"); err != nil || target != "main.spx" {
+		t.Fatalf("ReadLink(main-link) = %q, %v, want main.spx", target, err)
 	}
 	for _, name := range []string{"missing", ".config", ".config/child"} {
 		if _, err := overlay.ReadDir(name); !errors.Is(err, fs.ErrNotExist) {

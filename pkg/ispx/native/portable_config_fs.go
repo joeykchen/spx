@@ -36,6 +36,9 @@ type portableConfigFS struct {
 	portableConfigOverlay
 }
 
+// fs.Lstat only preserves link metadata when the whole interface is present.
+var _ fs.ReadLinkFS = (*portableConfigFS)(nil)
+
 type portableConfigRoot struct {
 	fs.File
 	mu        sync.Mutex
@@ -82,6 +85,17 @@ func (f *portableConfigFS) Lstat(name string) (fs.FileInfo, error) {
 		return fs.Stat(f, name)
 	}
 	return fs.Lstat(f.base, name)
+}
+
+func (f *portableConfigFS) ReadLink(name string) (string, error) {
+	if !isPortableConfigPath(name) {
+		return fs.ReadLink(f.base, name)
+	}
+	err := fs.ErrNotExist
+	if f.present && isPortableConfigName(name) {
+		err = fs.ErrInvalid // The snapshot is a regular file.
+	}
+	return "", &fs.PathError{Op: "readlink", Path: name, Err: err}
 }
 
 func (f *portableConfigFS) readRoot(file fs.File) ([]fs.DirEntry, error) {
