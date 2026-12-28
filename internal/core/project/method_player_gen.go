@@ -160,6 +160,10 @@ func lookupMethod(v reflect.Value, name string) member {
 		if obj, ok := target.(interface{ Ypos() float64 }); ok {
 			return bindGetter(obj.Ypos)
 		}
+	case "Zoom":
+		if obj, ok := target.(interface{ Zoom() float64 }); ok {
+			return bindGetter(obj.Zoom)
+		}
 	}
 	return member{}
 }

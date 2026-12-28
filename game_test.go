@@ -323,9 +323,17 @@ type targetLookupSprite struct {
 
 func (*targetLookupSprite) Main() {}
 
+type propertyCamera struct {
+	Camera
+	scale float64
+}
+
+func (c *propertyCamera) Zoom() float64 { return c.scale }
+
 type targetPropertyGame struct {
 	Game
 	StageScore int
+	Lens       Camera
 	Actor      targetPropertyActor
 	Wrapped    Value
 }
@@ -530,6 +538,26 @@ func TestGameGetTargetPropertyTargetMethod(t *testing.T) {
 	got := g.GetTargetProperty("Actor", "Health")
 	if got.Float() != 3.5 {
 		t.Fatalf("Actor.Health = %v, want 3.5", got.Float())
+	}
+}
+
+func TestPlayerCameraProperty(t *testing.T) {
+	g := &targetPropertyGame{}
+	g.gamer = g
+	if got := g.GetTargetProperty("Lens", "zoom"); got.Raw() != nil {
+		t.Fatalf("nil camera returned %v", got.Raw())
+	}
+	g.Lens = (*propertyCamera)(nil)
+	if got := g.GetTargetProperty("Lens", "zoom"); got.Raw() != nil {
+		t.Fatalf("typed nil camera returned %v", got.Raw())
+	}
+	c := &propertyCamera{scale: 2.5}
+	g.Lens = c
+	for _, name := range []string{"zoom", "Zoom"} {
+		if got := g.GetTargetProperty("Lens", name); got.Float() != c.scale {
+			t.Fatalf("camera %s = %v, want %v", name, got.Raw(), c.scale)
+		}
+		c.scale++
 	}
 }
 

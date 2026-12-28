@@ -79,6 +79,14 @@ func resolveMember(target reflect.Value, name string, from int) (member, bool) {
 	if ref := getValueRef(target, name, from); ref.IsValid() {
 		return member{read: ref.Interface}, false
 	}
+	// A pointer to an interface has no methods. Resolve getters on the
+	// actual receiver, including interface-valued targets such as Camera.
+	if target.Kind() == reflect.Interface {
+		target = target.Elem()
+		if target.Kind() == reflect.Pointer && target.IsNil() {
+			return member{}, false
+		}
+	}
 	if target.Kind() != reflect.Pointer && target.CanAddr() {
 		target = target.Addr()
 	}

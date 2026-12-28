@@ -10,24 +10,29 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/goplus/spx/v4/internal/core/project"
 	"golang.org/x/tools/go/packages"
 )
 
+func webEnv() []string {
+	return append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
+}
+
 func main() {
 	const out = "method_player_gen.go"
 	const root = "github.com/goplus/spx/v4"
 	receivers := map[string][]string{
-		root:                            {"Game", "SpriteImpl"},
+		root:                            {"Game", "SpriteImpl", "Camera"},
 		root + "/internal/core/scratch": {"Value", "List"},
 	}
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedTypes,
 		// The ordinary Web build can be loaded before the generated file exists.
 		BuildFlags: []string{"-tags="},
-		Env:        append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"),
+		Env:        webEnv(),
 	}
 	pkgs, err := packages.Load(cfg, slices.Sorted(maps.Keys(receivers))...)
 	if err != nil {
@@ -58,13 +63,45 @@ func main() {
 	if os.Getenv("SPX_GENERATE_CHECK") == "1" {
 		log.Fatalf("%s is stale, run make generate-runtime", out)
 	}
+	if err := checkPlayer(out, data); err != nil {
+		log.Fatalf("invalid player getters: %v", err)
+	}
 	if err := os.WriteFile(out, data, 0644); err != nil {
 		log.Fatal(err)
 	}
 }
 
+// Type-check the actual Web variant before replacing the last good file.
+// A getter result can introduce a direct or transitive import back to project.
+func checkPlayer(out string, data []byte) error {
+	path, err := filepath.Abs(out)
+	if err != nil {
+		return err
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Mode:       packages.NeedName | packages.NeedTypes,
+		Env:        webEnv(),
+		Dir:        filepath.Dir(path),
+		BuildFlags: []string{"-tags=spx_interpreter,ixgo2_noreflect,ixgo2_nomemo"},
+		Overlay:    map[string][]byte{path: data},
+	}, ".")
+	if err != nil {
+		return err
+	}
+	if len(pkgs) != 1 {
+		return fmt.Errorf("expected one project package, got %d", len(pkgs))
+	}
+	if errs := pkgs[0].Errors; len(errs) > 0 {
+		return errs[0]
+	}
+	return nil
+}
+
 func collectGetters(receiver types.Type, qualify types.Qualifier, getters map[string][]string) {
-	methods := types.NewMethodSet(types.NewPointer(receiver))
+	if !types.IsInterface(receiver) {
+		receiver = types.NewPointer(receiver)
+	}
+	methods := types.NewMethodSet(receiver)
 	for i := range methods.Len() {
 		method := methods.At(i).Obj().(*types.Func)
 		sig := method.Signature()
