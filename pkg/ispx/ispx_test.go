@@ -57,7 +57,13 @@ func TestRunProject(t *testing.T) {
 		"assets/name": {Data: []byte("image")},
 	}
 	run(game, "image")
-	// A broken sidecar is not a legacy project, even in the standalone player.
+	if p, err := runtime.Open(game); err != nil || p == nil {
+		t.Fatalf("player failed to load a standalone image: %v", err)
+	}
+	if p, err := (runtime.ReleaseHost{}).Open(game); p != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected a missing manifest, got %p, %v", p, err)
+	}
+	// A broken manifest must prevent loading even a valid standalone image.
 	game[runtime.ManifestFile] = &fstest.MapFile{Mode: fs.ModeSymlink, Data: []byte("missing.json")}
 	if p, err := runtime.Open(game); err == nil || p != nil {
 		t.Fatal("player ignored a broken sidecar")
