@@ -313,7 +313,7 @@ type targetPropertyActor struct {
 	Power float64
 }
 
-func (a *targetPropertyActor) Health() float64 {
+func (a *targetPropertyActor) Size() float64 {
 	return a.Power
 }
 
@@ -499,7 +499,7 @@ func TestGameGetTargetReturnsNilAfterTargetIsRemoved(t *testing.T) {
 	}
 }
 
-func TestGameGetTargetPropertyStageField(t *testing.T) {
+func TestPlayerGetTargetPropertyStageField(t *testing.T) {
 	g := &targetPropertyGame{StageScore: 23}
 	g.gamer = g
 
@@ -509,7 +509,7 @@ func TestGameGetTargetPropertyStageField(t *testing.T) {
 	}
 }
 
-func TestGameGetTargetPropertyPreservesValueWrapper(t *testing.T) {
+func TestPlayerGetTargetPropertyPreservesValueWrapper(t *testing.T) {
 	g := &targetPropertyGame{Wrapped: NewValue("7")}
 	g.gamer = g
 	got := g.GetTargetProperty("", "Wrapped")
@@ -521,7 +521,7 @@ func TestGameGetTargetPropertyPreservesValueWrapper(t *testing.T) {
 	}
 }
 
-func TestGameGetTargetPropertyTargetField(t *testing.T) {
+func TestPlayerGetTargetPropertyTargetField(t *testing.T) {
 	g := &targetPropertyGame{Actor: targetPropertyActor{Score: 9}}
 	g.gamer = g
 
@@ -531,13 +531,13 @@ func TestGameGetTargetPropertyTargetField(t *testing.T) {
 	}
 }
 
-func TestGameGetTargetPropertyTargetMethod(t *testing.T) {
+func TestPlayerGetTargetPropertyTargetMethod(t *testing.T) {
 	g := &targetPropertyGame{Actor: targetPropertyActor{Power: 3.5}}
 	g.gamer = g
 
-	got := g.GetTargetProperty("Actor", "Health")
+	got := g.GetTargetProperty("Actor", "Size")
 	if got.Float() != 3.5 {
-		t.Fatalf("Actor.Health = %v, want 3.5", got.Float())
+		t.Fatalf("Actor.Size = %v, want 3.5", got.Float())
 	}
 }
 
@@ -591,7 +591,7 @@ func TestPlayerStageCamera(t *testing.T) {
 	}
 }
 
-func TestGameGetTargetPropertyMissing(t *testing.T) {
+func TestPlayerGetTargetPropertyMissing(t *testing.T) {
 	game := &targetPropertyGame{}
 	game.gamer = game
 	for _, target := range []string{"", "Actor", "Missing"} {
@@ -601,7 +601,7 @@ func TestGameGetTargetPropertyMissing(t *testing.T) {
 	}
 }
 
-func TestGamePropertyResolutionScopes(t *testing.T) {
+func TestPlayerPropertyResolutionScopes(t *testing.T) {
 	var plain Game
 	if got := plain.propertyRootValue(); got.Addr().Interface() != &plain {
 		t.Fatal("unbound game root changed")
@@ -3565,7 +3565,8 @@ type monitorEvalFixture struct {
 	calls int
 }
 
-func (g *monitorEvalFixture) Value() float64 {
+// Use a getter in the generated player table so both builds run the same checks.
+func (g *monitorEvalFixture) Volume() float64 {
 	g.calls++
 	return g.score
 }
@@ -3682,7 +3683,7 @@ func setupGameWidgetUi(t *testing.T) *gameWidgetUiMgr {
 
 // Monitor values, bindings and refresh.
 
-func TestMonitorEvalPreservesFormatting(t *testing.T) {
+func TestPlayerMonitorEvalPreservesFormatting(t *testing.T) {
 	g := monitorEvalFixture{score: 1.23456789, unset: nil}
 	root := reflect.ValueOf(&g).Elem()
 	for _, name := range []string{"score", "getVar:score"} {
@@ -3714,7 +3715,7 @@ func TestMonitorEvalPreservesFormatting(t *testing.T) {
 			t.Fatalf("integer field value = %#v, want exact source", value)
 		}
 	}
-	for _, name := range []string{"value", "getVar:value"} {
+	for _, name := range []string{"volume", "getVar:volume"} {
 		eval := monitorEvalForTest(root, "", name, ui.MonitorAppearanceDefault)
 		if eval == nil || g.calls != 0 {
 			t.Fatal("binding must not invoke a getter")
@@ -3726,7 +3727,7 @@ func TestMonitorEvalPreservesFormatting(t *testing.T) {
 	}
 	// An explicitly named method is displayed as its function pointer by the
 	// existing string evaluator; only the lowercase auto-property is invoked.
-	eval := monitorEvalForTest(root, "", "Value", ui.MonitorAppearanceDefault)
+	eval := monitorEvalForTest(root, "", "Volume", ui.MonitorAppearanceDefault)
 	if eval == nil || !regexp.MustCompile(`^0x[0-9a-f]+$`).MatchString(eval().Text) || g.calls != 0 {
 		t.Fatal("explicit method behavior changed")
 	}
@@ -3740,7 +3741,7 @@ func TestMonitorEvalPreservesFormatting(t *testing.T) {
 	}
 }
 
-func TestMonitorBindingCapabilities(t *testing.T) {
+func TestPlayerMonitorBindingCapabilities(t *testing.T) {
 	game := monitorEvalFixture{score: 1}
 	root := reflect.ValueOf(&game).Elem()
 	for _, appearance := range []ui.MonitorAppearance{ui.MonitorAppearanceDefault, ui.MonitorAppearanceCompatibleLarge} {
@@ -3753,8 +3754,8 @@ func TestMonitorBindingCapabilities(t *testing.T) {
 		target, name string
 		want         error
 	}{
-		{"", "value", syscall.EINVAL},
-		{"", "Value", syscall.EINVAL},
+		{"", "volume", syscall.EINVAL},
+		{"", "Volume", syscall.EINVAL},
 		{"", "missing", syscall.ENOENT},
 		{"missing", "score", syscall.ENOENT},
 		{"", "getVar:", syscall.ENOENT},
