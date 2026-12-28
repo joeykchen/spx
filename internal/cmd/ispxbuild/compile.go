@@ -56,7 +56,7 @@ func (o outputs) build(project string, host ispx.ReleaseHost, opts ...compiler.O
 	if err != nil {
 		return err
 	}
-	pub, err := ixgo2.Publish(p.Code, host.Publisher())
+	pub, err := ixgo2.Publish(p.Code, host.Runtime())
 	if err != nil {
 		return err
 	}

@@ -70,7 +70,7 @@ func reload(t testing.TB, p *ispx.Program, extensions ...ispx.Registration) *isp
 }
 
 func TestCompilerReusesProgram(t *testing.T) {
-	var c Compiler
+	c := New()
 	files := map[string][]byte{"main.spx": []byte("var x int\nx += 1\n"), "assets/f": []byte("old")}
 	compile := func() *ispx.Program {
 		t.Helper()
@@ -104,7 +104,7 @@ func TestCompilerReusesProgram(t *testing.T) {
 		t.Fatal("stale edit")
 	}
 	files["helper.xgo"] = nil
-	if c.editor.Matches(files) {
+	if c.Matches(files) {
 		t.Fatal("missed empty file")
 	}
 	delete(files, "helper.xgo")
@@ -115,7 +115,7 @@ func TestCompilerReusesProgram(t *testing.T) {
 		t.Fatal("ignored new class")
 	}
 	delete(files, "Other.spx")
-	if c.editor.Matches(files) {
+	if c.Matches(files) {
 		t.Fatal("ignored removed class")
 	}
 	delete(files, "main.spx")
@@ -130,19 +130,20 @@ func TestCompilerReusesProgram(t *testing.T) {
 }
 
 func TestCompilerSnapshotsParsedInput(t *testing.T) {
-	files := map[string][]byte{projectEntry: []byte("var n int\nn=1")}
+	files := map[string][]byte{"main.spx": []byte("var n int\nn=1")}
 	calls := 0
-	c := New(WithHost(func(h *xgo.Host) {
+	c := New(func(h *xgo.Host) error {
 		h.OnSource = func(_ *xgofront.Source, _ *types.Info) error {
 			calls++
 			if calls == 1 {
 				// The editor has already applied its next change after parsing.
-				src := files[projectEntry]
+				src := files["main.spx"]
 				src[len(src)-1] = '2'
 			}
 			return nil
 		}
-	}))
+		return nil
+	})
 	for _, want := range []int{1, 2, 2} {
 		p, err := c.Compile(files)
 		if err != nil {
@@ -165,23 +166,24 @@ func TestCompilerUsesConfiguredSources(t *testing.T) {
 		"main.spx":  []byte("println answer"),
 		"answer.go": []byte(tagged + "42"),
 	}
-	opt := WithHost(func(h *xgo.Host) {
+	opt := func(h *xgo.Host) error {
 		h.Options.BuildTags = []string{"scenario"}
 		h.Frontend.GoxMod = []byte(`xgo 1.8.0
 project main.spx Game github.com/goplus/spx/v4
 class -embed *.unit SpriteImpl
 `)
-	})
+		return nil
+	}
 	c := New(opt)
 	if _, err := c.Compile(files); err != nil {
 		t.Fatal(err)
 	}
 	files["ignored.go"] = []byte("//go:build !scenario\n\ninvalid")
-	if !c.editor.Matches(files) {
+	if !c.Matches(files) {
 		t.Fatal("a file excluded by the host invalidated the program")
 	}
 	files["Part.unit"] = []byte("println answer")
-	if c.editor.Matches(files) {
+	if c.Matches(files) {
 		t.Fatal("missed work extension installed by the host")
 	}
 	p, err := Open(files, opt)
@@ -193,7 +195,7 @@ class -embed *.unit SpriteImpl
 	}
 	delete(files, "Part.unit")
 	files["answer.go"] = []byte(tagged + "43")
-	if c.editor.Matches(files) {
+	if c.Matches(files) {
 		t.Fatal("ignored an edit to a selected file")
 	}
 }
@@ -278,12 +280,6 @@ func TestGameEntryIsolation(t *testing.T) {
 
 func TestProjectExtension(t *testing.T) {
 	const path = "example.org/tools"
-	register := func(h *xgo.Host) {
-		h.AddPackage(path, "package tools\nfunc Double(int) int", ixgo2.Bindings{
-			path + ".Double": ixgo2.HostFunc[func(int) int](func(f ixgo2.CallFrame) { f.SetInt(0, f.Int(0)*2) }),
-		})
-	}
-	ext := WithExtension(register, "tools", path)
 	spec := xgo.ExtensionSpec{
 		PackagePath:  path,
 		Declarations: "package tools\nfunc Double(int) int",
@@ -293,10 +289,10 @@ func TestProjectExtension(t *testing.T) {
 			}
 		},
 	}
-	specOpt := WithExtensionSpec(spec, "tools")
+	ext := WithExtensions(spec.As("tools"))
 	files := map[string][]byte{
-		projectEntry: []byte("var result int\nresult = tools.double(10)"),
-		"Ball.spx":   []byte("result += tools.double(11)"),
+		"main.spx": []byte("var result int\nresult = tools.double(10)"),
+		"Ball.spx": []byte("result += tools.double(11)"),
 	}
 	p := mustCompile(t, files, ext)
 	g := mustGame(t, p)
@@ -305,26 +301,27 @@ func TestProjectExtension(t *testing.T) {
 	if got := *g.XGoFieldPtr("result").(*int); got != 42 {
 		t.Fatal(got)
 	}
-	if _, err := Compile(files, ext, WithExtension(func(*xgo.Host) {}, "tools", "example.org/other")); err == nil || !strings.Contains(err.Error(), "already imports") {
+	other := spec
+	other.PackagePath = "example.org/other"
+	if _, err := Compile(files, WithExtensions(spec, other.As("tools"))); err == nil || !strings.Contains(err.Error(), "already imports") {
 		t.Fatalf("alias conflict: %v", err)
 	}
 	if _, err := Compile(files); err == nil {
 		t.Fatal("extension leaked into a default compilation")
 	}
-	if p := mustCompile(t, files, specOpt); *mustGame(t, p).XGoFieldPtr("result").(*int) != 0 {
+	if p := mustCompile(t, files, WithExtensions(spec)); *mustGame(t, p).XGoFieldPtr("result").(*int) != 0 {
 		t.Fatal("spec compilation ran before the game")
 	}
-	unexpected := func(*xgo.Host) { t.Fatal("invalid import reached registration") }
+	unexpected := func() ixgo2.Bindings { t.Fatal("invalid import reached registration"); return nil }
 	for name, opt := range map[string]Option{
-		"nil option":               nil,
-		"nil bindings":             WithBindings(nil),
-		"nil registration":         WithExtension(nil, "tools", path),
-		"nil checked registration": WithCheckedExtension(nil, "tools", path),
-		"invalid alias":            WithExtension(unexpected, "bad-name", path),
-		"empty path":               WithExtension(unexpected, "tools", ""),
-		"invalid spec alias":       WithExtensionSpec(spec, "bad-name"),
+		"nil option":              nil,
+		"nil bindings":            WithBindings(nil),
+		"missing implementations": WithExtensions(xgo.ExtensionSpec{PackagePath: path}),
+		"invalid alias":           WithExtensions(xgo.ExtensionSpec{PackagePath: path, Bindings: unexpected}.As("bad-name")),
+		"empty path":              WithExtensions(xgo.ExtensionSpec{Bindings: unexpected}),
+		"duplicate":               WithExtensions(spec, spec),
 	} {
-		if _, err := Compile(map[string][]byte{projectEntry: []byte("println 1")}, opt); err == nil {
+		if _, err := Compile(map[string][]byte{"main.spx": []byte("println 1")}, opt); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
@@ -344,7 +341,7 @@ func TestHostExtensionIsolation(t *testing.T) {
 	base := host()
 	const file = "extension.go"
 	original := base.Frontend.API[0]
-	p := mustCompile(t, map[string][]byte{projectEntry: []byte("println 1")})
+	p := mustCompile(t, map[string][]byte{"main.spx": []byte("println 1")})
 	for range 2 {
 		reload(t, p, func(b ixgo2.Bindings) {
 			if _, ok := b[spxPath].(ixgo2.SourceFingerprint); !ok {
@@ -353,11 +350,12 @@ func TestHostExtensionIsolation(t *testing.T) {
 			delete(b, spxPath)
 		})
 	}
-	custom := host(WithHost(func(h *xgo.Host) {
+	custom := host(func(h *xgo.Host) error {
 		h.Bindings[spxPath].(ixgo2.SourcePackage)[file] = "package spx"
 		h.Frontend.API[0] ^= 1
-	}))
-	for _, h := range []*xgo.Host{base, host(), host(WithHost(func(*xgo.Host) {}))} {
+		return nil
+	})
+	for _, h := range []*xgo.Host{base, host(), host(func(*xgo.Host) error { return nil })} {
 		if _, ok := h.Bindings[spxPath].(ixgo2.SourcePackage)[file]; ok || h.Frontend.API[0] != original {
 			t.Fatal("extension changed another host's source or type archive")
 		}
@@ -527,23 +525,23 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 	src := xgo.ExtensionSpec{PackagePath: path, Declarations: "package ledger\nfunc Double(int) int",
 		Bindings: func() ixgo2.Bindings { return ixgo2.Bindings{key: adapter(2)} }}
 	// The implicit import uses the declared name. Binding keys retain /v2.
-	opt := WithExtensionSpec(src, "")
-	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
-	data, err := MarshalBytecode(p)
-	if err != nil {
-		t.Fatal(err)
-	}
 	specs := []ixgo2.ExtensionSpec{{
 		PackagePath: path,
 		Bindings:    func() ixgo2.Bindings { return ixgo2.Bindings{path: ixgo2.SourceFingerprint("v1"), key: adapter(3)} },
 		Contracts:   maps.All(map[string]uint64{key: 1}),
 	}}
-	host := ispx.NewReleaseHost(specs...)
-	specs[0] = ixgo2.ExtensionSpec{}
+	pairs := []xgo.ProjectExtension{{Source: src, Runtime: specs[0]}}
+	opt, host := ProjectExtensions(pairs...)
+	clear(pairs)
+	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
+	data, err := MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if paths := host.ExtensionPaths(); !slices.Equal(paths, []string{path}) {
 		t.Fatal(paths)
 	}
-	_, manifest, err := host.Inspect(data, nil)
+	_, manifest, err := host.Runtime().Inspect(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,12 +559,14 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 		b[key] = adapter(4)
 	}}
 	override.Contracts = map[string]uint64{key: 2}
-	changed, m, err := override.Inspect(data, []string{"main"})
+	target := override.Runtime()
+	target.Entries = []string{"main"}
+	changed, m, err := target.Inspect(data)
 	if err != nil || !slices.Equal(m.Entries, []string{"main"}) ||
 		!slices.ContainsFunc(m.Imports, func(r ixgo2.BindingRequirement) bool { return r.Name == key && r.Contract == 2 }) {
 		t.Fatal("missing private overrides", m.Entries, err)
 	}
-	if _, again, err := host.Inspect(data, nil); err != nil || !slices.Equal(again.Imports, manifest.Imports) || !slices.Equal(again.Entries, manifest.Entries) {
+	if _, again, err := host.Runtime().Inspect(data); err != nil || !slices.Equal(again.Imports, manifest.Imports) || !slices.Equal(again.Entries, manifest.Entries) {
 		t.Fatal("override leaked to the original publisher", err)
 	}
 	q, err := host.LoadBytecode(data)

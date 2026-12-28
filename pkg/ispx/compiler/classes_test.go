@@ -375,14 +375,15 @@ accumulate []int{1,2,1,3}
 import "example.test/scale"
 func twice(n int) int { return scale.By(n, 2) }
 `),
-	}, WithHost(func(h *xgo.Host) {
+	}, func(h *xgo.Host) error {
 		// A reload must retain the dependency without registering it again.
 		h.Frontend.SourceDirs = map[string]fs.FS{
 			"example.test/scale": fstest.MapFS{
 				"scale.go": {Data: []byte("package scale\nfunc By(n, factor int) int { return n * factor }")},
 			},
 		}
-	}))
+		return nil
+	})
 	for _, program := range []*ispx.Program{p, reload(t, p)} {
 		g := mustGame(t, program)
 		g.MainEntry()

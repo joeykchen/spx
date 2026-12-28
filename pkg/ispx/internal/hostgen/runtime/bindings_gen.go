@@ -656,43 +656,29 @@ func ixgenEnum[T ~int](n int, allowed ...T) T {
 
 var ixgenTableOnce sync.Once
 var ixgenCached ixgo2.Bindings
+var ixgenPlayer ixgo2.Host
 
 func ixgenBindings() ixgo2.Bindings {
-	ixgenTableOnce.Do(func() { ixgenCached = ixgenBuildBindings() })
+	ixgenTableOnce.Do(func() {
+		bindings := ixgenBuildBindings()
+		ixgenCached = bindings
+		ixgenPlayer = ixgo2.SharedHost(ixgo2.LoadOptions{ScopedExits: ScopedExits(bindings)}, bindings)
+	})
 	return ixgenCached
 }
 
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings { return ixgenBindings().Clone() }
 
-var ixgenPublisherOnce sync.Once
-var ixgenPublisher ixgo2.Publisher
-
-// NewHost returns an independent bytecode host for this script target.
-// Inspect and Load use the generated launch set unless Entries is set.
-func NewHost() ixgo2.PublicationHost { return ixgenHost(Bindings()) }
-
-func ixgenHost(bindings ixgo2.Bindings) ixgo2.PublicationHost {
-	h := ixgo2.PublicationHost{Bindings: bindings, Target: "js/wasm", DefaultContract: BindingContract, DefaultEntries: EntryPoints}
-	h.Options.ScopedExits = ScopedExits(h.Bindings)
-	return h
-}
-
-// NewPublisher shares the immutable base host across images and releases.
-// Each publisher borrows its own extension list until inspection or loading.
-func NewPublisher(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
-	ixgenPublisherOnce.Do(func() { ixgenPublisher = ixgo2.NewPublisher(ixgenHost(ixgenBindings())) })
-	p := ixgenPublisher
-	p.Extensions = extensions
-	return p
-}
-
-// NewReleaseHost returns a publication host with its entry points installed.
-// The generated bindings, contracts, target and scoped exits are shared with
-// NewHost. Entries are copied so callers may reuse or change their slice.
-func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
-	h := NewHost()
-	h.Entries = append([]string(nil), entries...)
+// NewHost returns a player for this target with its own extension list.
+// Inspect and Load derive the launch set unless Entries is set.
+func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
+	ixgenBindings()
+	h := ixgenPlayer
+	h.Target = "js/wasm"
+	h.DefaultContract = BindingContract
+	h.DefaultEntries = EntryPoints
+	h.Extensions = append([]ixgo2.ExtensionSpec(nil), extensions...)
 	return h
 }
 func resolveProject(v any) *spx.Game     { return &v.(*classes.Game).Game }

@@ -10,8 +10,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
-	"slices"
 	"sync"
 
 	"github.com/goplus/spx/v4/internal/engine"
@@ -37,7 +35,9 @@ type Loader func(files map[string][]byte) (*ispx.Program, error)
 
 // Bytecode loads program.ixb with the supplied host bindings.
 func Bytecode(register ...ispx.Registration) Loader {
-	return Published(ispx.ReleaseHost{Registrations: register})
+	var host ispx.ReleaseHost
+	host.Registrations = register
+	return Published(host)
 }
 
 // Init installs the Web bridge once. Pass compiler.New().Compile to edit
@@ -155,10 +155,7 @@ var releaseSHA256 string
 // Published checks a release before running the game. Generic builds also
 // accept a standalone image in the current format.
 func Published(host ispx.ReleaseHost) Loader {
-	host.Contracts = maps.Clone(host.Contracts)
-	host.Extensions = slices.Clone(host.Extensions)
-	host.ExtensionSpecs = slices.Clone(host.ExtensionSpecs)
-	host.Registrations = slices.Clone(host.Registrations)
+	host = host.Clone()
 	return func(files map[string][]byte) (*ispx.Program, error) {
 		data, ok := files[ispx.BytecodeFile]
 		if !ok {

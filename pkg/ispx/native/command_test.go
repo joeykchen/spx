@@ -63,12 +63,13 @@ func TestMainCommand(t *testing.T) {
 				t.Fatalf("Run() = (%d, %v), want an extension setup error", code, err)
 			}
 			const path = "example.org/desktop"
-			register := func(h *xgo.Host) {
-				h.AddPackage(path, "package desktop\nfunc Answer() int", ixgo2.Bindings{
-					path + ".Answer": ixgo2.HostFunc[func() int](func(f ixgo2.CallFrame) { f.SetInt(0, 42) }),
-				})
+			desktop := xgo.ExtensionSpec{
+				PackagePath: path, Declarations: "package desktop\nfunc Answer() int",
+				Bindings: func() ixgo2.Bindings {
+					return ixgo2.Bindings{path + ".Answer": ixgo2.HostFunc[func() int](func(f ixgo2.CallFrame) { f.SetInt(0, 42) })}
+				},
 			}
-			Main(compiler.Open, compiler.WithExtension(register, "desktop", path))
+			Main(compiler.Open, compiler.WithExtensions(desktop))
 			return
 		}
 		Main(compiler.Open)

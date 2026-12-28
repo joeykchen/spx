@@ -69,9 +69,9 @@ func TestReleasePreflight(t *testing.T) {
 	)
 	var calls []int
 	host := ispx.ReleaseHost{
-		Name: "test", Extensions: []string{"test/plugin"},
-		Registrations: []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }},
-		Contracts:     map[string]uint64{"report": forward},
+		Name: "test", Adapters: ixgo2.Adapters{ExtraPaths: []string{"test/plugin"},
+			Registrations: []ispx.Registration{func(b ixgo2.Bindings) { b["report"] = func(n int) { calls = append(calls, n) } }},
+			Contracts:     map[string]uint64{"report": forward}},
 	}
 	publish := func() ispx.Release {
 		t.Helper()
@@ -131,7 +131,7 @@ func TestReleasePreflight(t *testing.T) {
 	if _, err := host.Open(root); err != nil || len(calls) != 0 {
 		t.Fatal("failed to relink generated release", err, calls)
 	}
-	player.Extensions = []string{"test/plugin"}
+	player.ExtraPaths = []string{"test/plugin"}
 	if _, err := player.Open(root); err != nil {
 		t.Fatal("explicit and generated paths must count once", err)
 	}

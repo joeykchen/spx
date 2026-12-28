@@ -151,25 +151,36 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 `compiler.ReadFiles(dir)` 按默认宿主的 `gox.mod` 筛选源码。扩展新增类文件后缀时，请用 `compiler.Open(dir, opts...)`，让宿主先应用选项再读取目录。
 
-只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `player.Registration` 是 `func(ixgo2.Bindings)` 的别名。使用 `compiler.WithHost` 可以定制底层 XGo 宿主。选项按传入顺序生效。
+只需注册宿主函数时，源码端用 `compiler.WithBindings(register)`，运行端直接传入 `register`。回调类型 `player.Registration` 是 `func(ixgo2.Bindings)` 的别名。需要直接配置宿主时传入 `func(h *xgo.Host) error`。选项按传入顺序生效。
 
-需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。下例把生成的绑定包记为 `ext`，在舞台和精灵脚本中使用别名 `extra`。把别名改为 `""` 即可沿用扩展声明中的包名，即使导入路径以 `/v2` 结尾也一样。普通 XGo 源文件仍需显式导入。
+需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。下面用 `ext` 表示源码端的扩展包，`extRuntime` 表示它的 `runtime` 子包。游戏和精灵可以直接使用包名，普通 XGo 文件需显式导入。包路径以 `/v2` 结尾时，默认名称仍取自包声明。需要指定别名时用 `As`。
 
 ```go
-opt := compiler.WithExtensionSpec(ext.ExtensionSpec(), "extra")
+opt := compiler.WithExtensions(ext.ExtensionSpec().As("extra"))
 program, err := compiler.Open(dir, opt)
 ```
 
-`WithExtensionSpec` 会从生成的扩展清单读取包路径、声明和绑定，并在冲突时保持宿主不变。需要覆盖已有实现时可用 `WithExtension` 和 `Register`。`RegisterChecked` 仍保留给直接操作 `xgo.Host` 的调用方。离线编译器和字节码宿主应使用相同的扩展和传参规则。播放器只需引入扩展的 `runtime` 子包，以下用 `extRuntime` 表示。
+可同时传入多个扩展。别名、包路径和绑定冲突时整个批次都会被拒绝。若宿主需要主动覆盖已有实现，可传入 `compiler.WithBindings` 或在自定义选项中调用 `h.AddPackage`。
+
+同时编译和发布项目时，`compiler.ProjectExtensions` 从同一组声明得到编译选项与播放配置。
+
+```go
+opt, host := compiler.ProjectExtensions(ext.Extension().As("extra"))
+p, err := compiler.Open(dir, opt)
+if err != nil { return err }
+pub, err := ixgo2.Publish(p.Code, host.Runtime())
+```
+
+独立播放器只需要扩展的运行时子包。
 
 ```go
 host := player.NewReleaseHost(extRuntime.ExtensionSpec())
 program, err := host.Open(dir)
 ```
 
-发布时用 `host.Inspect(data, nil)` 从最终镜像确定启动入口。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
+发布时用 `host.Runtime().Inspect(data)` 从最终镜像确定启动入口。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
 
-也可直接填写 `ReleaseHost.ExtensionSpecs`。手写适配器继续使用 `Extensions`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
+也可直接填写 `ReleaseHost.Extensions`。手写适配器使用 `ExtraPaths`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
 
 `Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
@@ -238,7 +249,7 @@ fmt.Println(*game.XGoFieldPtr("score").(*int)) // 42
 
 `XGoFieldPtr` 暴露标量字段的实时地址，具名整数和浮点字段保留底层位宽。监视器和滑块在原生与 Web 解释模式下共享这些地址。生成器只为已声明的框架类型生成 Web 属性读取方法，其中包括 `Camera.Zoom`。`GetTargetProperty("Camera", "zoom")` 和舞台监视器优先查找项目中同名的字段或精灵，再使用舞台相机。
 
-[离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Publisher())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
+[离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Runtime())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
 
 生成器从 `gox.mod` 和启动入口推导[动态类](classes/classes_gen.go)。SPX 使用默认的类名、字段、克隆和分组四项能力。`classes.Game.Main` 通过 `XGot_Game_Main` 按声明顺序传入原始精灵。[精灵绑定](../../sprite_binding.go) 直接读取 `XGoClassName`，即使多个脚本共用同一个 Go 类型，也能按各自的类名加载资源。项目和精灵通过 [`XGoFieldPtr`](../../internal/core/project/reflect.go) 提供脚本字段的地址。
 

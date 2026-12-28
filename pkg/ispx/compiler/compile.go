@@ -9,10 +9,8 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
-const projectEntry = hostgen.ProjectFile
-
 // NewHost returns independent bindings and declarations for low-level XGo use.
-// Most callers should use Compile with an optional WithExtension instead.
+// Most callers should use Compile with WithExtensions instead.
 func NewHost() xgo.Host {
 	return hostgen.NewHost()
 }
@@ -20,33 +18,23 @@ func NewHost() xgo.Host {
 // Option configures a private host before the project is compiled.
 type Option = xgo.Option
 
-// WithBindings installs host implementations. Use [WithExtension] for
+// WithBindings installs host implementations. Use [WithExtensions] for
 // libraries that also need package declarations and an implicit import.
 func WithBindings(register ispx.Registration) Option {
 	return xgo.WithBindings(register)
 }
 
-// WithHost adapts a registration function without adding an implicit import.
-func WithHost(register func(*xgo.Host)) Option {
-	return xgo.WithRegistration(register)
+// WithExtensions installs generated packages in the game and its sprites.
+// Plain XGo files can import them explicitly.
+func WithExtensions(specs ...xgo.ExtensionSpec) Option {
+	return hostgen.WithExtensions(specs...)
 }
 
-// WithExtension registers a library and imports it in the game and its sprites.
-// Plain XGo files can import the library explicitly.
-func WithExtension(register func(*xgo.Host), alias, pkgPath string) Option {
-	return WithCheckedExtension(WithHost(register), alias, pkgPath)
-}
-
-// WithCheckedExtension imports an extension only if its registration succeeds.
-// Use it with ixgo2gen's RegisterChecked to reject duplicate packages and bindings.
-func WithCheckedExtension(register Option, alias, pkgPath string) Option {
-	return xgo.WithClassImport(projectEntry, alias, pkgPath, register)
-}
-
-// WithExtensionSpec installs a generated extension and its class import atomically.
-// An empty alias uses the package name from its declarations.
-func WithExtensionSpec(spec xgo.ExtensionSpec, alias string) Option {
-	return spec.ForClass(projectEntry, alias)
+// ProjectExtensions selects the source and player settings from one list
+// of extensions generated with ixgo2gen ext -runtime.
+func ProjectExtensions(extensions ...xgo.ProjectExtension) (Option, ispx.ReleaseHost) {
+	opt, specs := hostgen.ProjectExtensions(extensions...)
+	return opt, ispx.NewReleaseHost(specs...)
 }
 
 var source = xgo.Builder[*ispx.Program]{
@@ -68,25 +56,10 @@ func Compile(files map[string][]byte, opts ...Option) (*ispx.Program, error) {
 	return source.Compile(files, opts...)
 }
 
-// Compiler reuses the last Program while the project's source is unchanged.
-// Its zero value is ready for use. Use one Compiler per editing session and
-// call it serially. Each RunMain or Instantiate still creates a fresh game.
-type Compiler struct {
-	editor *xgo.Editor[*ispx.Program]
-}
-
-// New fixes the host options for an editing session.
-func New(opts ...Option) *Compiler {
-	return &Compiler{editor: source.NewEditor(opts...)}
-}
-
-// Compile returns the same Program, including its hooks, for asset-only edits.
-// A failed compilation discards the previous program.
-func (c *Compiler) Compile(files map[string][]byte) (*ispx.Program, error) {
-	if c.editor == nil {
-		c.editor = source.NewEditor()
-	}
-	return c.editor.Compile(files)
+// New creates a serial editing session. Asset-only edits reuse the last
+// successful program and its hooks. A failed compilation clears the cache.
+func New(opts ...Option) *xgo.Editor[*ispx.Program] {
+	return source.NewEditor(opts...)
 }
 
 // MarshalBytecode saves a published project. Both games and plain programs

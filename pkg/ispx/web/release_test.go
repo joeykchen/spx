@@ -21,7 +21,7 @@ func TestPublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := ispx.ReleaseHost{}
-	_, image, err := host.Inspect(data, nil)
+	_, image, err := host.Runtime().Inspect(data)
 	if err != nil {
 		t.Fatal(err)
 	}

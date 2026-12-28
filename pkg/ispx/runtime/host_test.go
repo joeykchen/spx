@@ -32,14 +32,14 @@ func TestAssetDigests(t *testing.T) {
 
 func TestInvalidPublication(t *testing.T) {
 	for _, tc := range []struct {
-		host ReleaseHost
-		want string
+		adapters ixgo2.Adapters
+		want     string
 	}{
-		{ReleaseHost{Extensions: []string{""}}, "empty extension path"},
-		{ReleaseHost{Registrations: []Registration{nil}}, "nil binding registration"},
-		{ReleaseHost{ExtensionSpecs: []ixgo2.ExtensionSpec{{PackagePath: "example.org/nil"}}}, "no bindings"},
+		{ixgo2.Adapters{ExtraPaths: []string{""}}, "empty extension path"},
+		{ixgo2.Adapters{Registrations: []Registration{nil}}, "nil binding registration"},
+		{ixgo2.Adapters{Extensions: []ixgo2.ExtensionSpec{{PackagePath: "example.org/nil"}}}, "no bindings"},
 	} {
-		if p, err := tc.host.LoadBytecode(nil); p != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+		if p, err := (ReleaseHost{Adapters: tc.adapters}).LoadBytecode(nil); p != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("LoadBytecode returned %v, %v; want %s", p, err, tc.want)
 		}
 	}
