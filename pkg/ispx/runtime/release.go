@@ -22,8 +22,8 @@ const (
 // Registration installs host implementations in a project's private bindings.
 type Registration = func(ixgo2.Bindings)
 
-// Open checks the release sidecar and assets when present. Older projects
-// containing just program.ixb still load without opening any source files.
+// Open checks the release sidecar and assets when present. A standalone
+// program.ixb must use the current image format.
 func Open(dir fs.FS, register ...Registration) (*Program, error) {
 	return (ReleaseHost{Registrations: register}).OpenProject(dir, nil)
 }
@@ -34,7 +34,7 @@ func LoadBytecode(image []byte, register ...Registration) (*Program, error) {
 	return (ReleaseHost{Registrations: register}).LoadBytecode(image)
 }
 
-// LoadBytecode links a trusted legacy image with the same extensions as Load.
+// LoadBytecode links a trusted standalone image with the same extensions as Load.
 func (h ReleaseHost) LoadBytecode(image []byte) (*Program, error) {
 	return linkedProgram(h.Publisher().LoadBytecode(image))
 }
@@ -150,7 +150,7 @@ func (h ReleaseHost) Open(dir fs.FS) (*Program, error) {
 	return r.Open(dir, BytecodeFile, ManifestFile)
 }
 
-// OpenProject also accepts legacy images. It calls source, if set, only
+// OpenProject also accepts standalone images. It calls source, if set, only
 // when neither the image nor the manifest exists.
 func (h ReleaseHost) OpenProject(dir fs.FS, source func(fs.FS) (*Program, error)) (*Program, error) {
 	r := bundle.Reader[*Program]{Load: h.load, LoadBytecode: h.LoadBytecode, OpenSource: source}

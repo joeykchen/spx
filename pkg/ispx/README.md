@@ -64,7 +64,7 @@ PATH="$PWD/bin:$PATH" spx run --mode builder --path ./tutorial/02-Dragon -o "$si
 
 预览和发布各用一个 `ispx.wasm`。预览版内含编译器和运行时，能直接编译脚本。发布版由本机编译器生成 `program.ixb`，浏览器中的 `ispx.wasm` 只负责加载和运行字节码。[Web 宿主](../../cmd/ispx/web/game.js) 另行加载 Godot 的 `engine.wasm`。
 
-当前镜像格式为 `IXG7`。旧项目应从源码重新发布，同时替换 `program.ixb` 和配套的 Wasm 文件。每次发布选用独立输出目录。
+当前使用 ixgo2 的 `.ixb` v1 格式。旧项目应从源码重新发布，同时替换 `program.ixb`、配套的 Wasm 文件和发布清单（如有）。每次发布选用独立输出目录。
 
 ```sh
 ./tools/ixgo2/build.sh --publish ./tutorial/01-Weather ./out/weather
@@ -121,9 +121,9 @@ import (
 
 导入包不会注册 JavaScript 全局函数。`web.Init` 显式发布 `ispx_build`、`ispx_start`、`ispx_stop` 和输入会话函数，Go 侧通过 `web.Build`、`web.Run` 和 `web.Shutdown` 管理。[Builder 宿主](web/bridge_js.go) 将 `web.Init` 换成 `web.InitBuilder`，额外注册 `xbuilder_set_username` 并设置 `ixgo2Runtime`。独立入口直接调用 `web.Main(compiler.New().Compile)` 或 `web.Main(web.Bytecode())`，它会完成 Builder 初始化并保持 Wasm 入口运行。
 
-通用宿主的 `player.Open` 和 `web.Bytecode` 兼容没有清单的旧镜像。要求完整发布目录时用 `(player.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(player.ReleaseHost{}).Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
+通用宿主的 `player.Open` 和 `web.Bytecode` 支持单独加载没有清单的 v1 镜像。要求完整发布目录时用 `(player.ReleaseHost{}).Open(dir)`，只验证内存中的镜像和清单时用 `(player.ReleaseHost{}).Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
 
-有扩展的宿主也可以调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有镜像的旧项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
+有扩展的宿主也可以调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有 v1 镜像的项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
 
 ### 每局独立的输出
 
@@ -163,7 +163,7 @@ program, err := host.Open(dir)
 
 发布时用 `host.Inspect(data, nil)` 从最终镜像确定启动入口。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
 
-也可直接填写 `ReleaseHost.ExtensionSpecs`。手写适配器继续使用 `Extensions`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的旧镜像可用 `host.LoadBytecode(data)` 加载。
+也可直接填写 `ReleaseHost.ExtensionSpecs`。手写适配器继续使用 `Extensions`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
 
 `Program.OnInstance` 在默认钩子安装后、脚本初始化前运行，可覆盖默认处理。初始化期间调用 `os.Exit` 时，`RunMain` 返回退出码，`Instantiate` 返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
@@ -246,7 +246,7 @@ CLI 默认使用仓库 `bin` 内的一套宿主。升级后用 `./tools/ixgo2/bu
 
 [生成器](generate.go) 检查 `Procedure` 的同步调用和恢复逻辑，并核对舞台与精灵的 `Stop` 方法。在 `ThisScript` 分支和恢复函数使用同一类型、同一值的常量信号时，生成器为源码和字节码宿主生成相同的退出规则。若无法验证，仍按正常的调用和异常处理流程执行。
 
-ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用且句柄已挂载，调用点可以直接跳过整个包装函数，省去闭包和异常处理。参数表达式仍按原顺序求值。空接收者、未挂载或类型不符的句柄、调试器及观察相关方法的钩子都会保留原调用。发布时会把规则和源码的摘要写入字节码。加载时还会核对当前宿主的默认绑定和源码指纹。覆写相关绑定、摘要不匹配或旧镜像未保存摘要时，仍执行原调用。回归测试见 [control_flow_test.go](compiler/control_flow_test.go) 和 [Sand 项目测试](compiler/projects_test.go)。
+ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用且句柄已挂载，调用点可以直接跳过整个包装函数，省去闭包和异常处理。参数表达式仍按原顺序求值。空接收者、未挂载或类型不符的句柄、调试器及观察相关方法的钩子都会保留原调用。发布时会把规则和源码的摘要写入字节码。加载时还会核对当前宿主的默认绑定和源码指纹。覆写相关绑定、摘要不匹配或镜像不含规则摘要时，仍执行原调用。回归测试见 [control_flow_test.go](compiler/control_flow_test.go) 和 [Sand 项目测试](compiler/projects_test.go)。
 
 [字节码宿主](internal/hostgen/runtime/bindings_gen.go) 的 `NewHost()` 自动配置目标、绑定、退出规则和按需查询的适配器版本。扩展显式设置的 `ScopedExits` 优先，设置为空切片可关闭默认优化。
 

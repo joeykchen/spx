@@ -786,7 +786,7 @@ var ixgenContracts = [...]struct {
 	{"github.com/goplus/spx/v4.Rand__0", 0x5879effd5bef8c7e}, {"github.com/goplus/spx/v4.Rand__1", 0xcc1c13fcc181d09f}, {"github.com/goplus/spx/v4.ResetRandomSeed", 0xaf3a4c83caa87558},
 	{"github.com/goplus/spx/v4.Sched", 0x40366d44e818e212}, {"github.com/goplus/spx/v4.SchedNow", 0xf44fd77c8ac00808}, {"github.com/goplus/spx/v4.SetRandomSeed", 0xe03ad4a36ab88388},
 	{"github.com/goplus/spx/v4.SetRunWithoutScreenRefresh", 0x4a288f507c807585}, {"github.com/goplus/spx/v4.TimeSinceLevelLoad", 0x2527d6a5ff965813}, {"github.com/goplus/spx/v4.Value", 0x9adb0243f07751bf},
-	{"github.com/goplus/spx/v4.XGot_Game_Main", 0x9ab023a9aac95755}, {"github.com/goplus/spx/v4.XgoCameraChangeXYpos", 0xec4f6d88b15824ac}, {"github.com/goplus/spx/v4.XgoCameraFollow__0", 0x9df725a0250e04ce},
+	{"github.com/goplus/spx/v4.XGot_Game_Main", 0xb7d2de38fd0a16e9}, {"github.com/goplus/spx/v4.XgoCameraChangeXYpos", 0xec4f6d88b15824ac}, {"github.com/goplus/spx/v4.XgoCameraFollow__0", 0x9df725a0250e04ce},
 	{"github.com/goplus/spx/v4.XgoCameraFollow__1", 0x44653b8bc0d2ffb8}, {"github.com/goplus/spx/v4.XgoCameraSetXYpos", 0xebdfba170a02373a}, {"github.com/goplus/spx/v4.XgoCameraSetZoom", 0x2ceb1fd6c6446b5b},
 	{"github.com/goplus/spx/v4.XgoCameraViewportRect", 0xf2ec0e712ccee307}, {"github.com/goplus/spx/v4.XgoCameraXpos", 0xce87a02ac533a66a}, {"github.com/goplus/spx/v4.XgoCameraYpos", 0x63fd167ea16537e7},
 	{"github.com/goplus/spx/v4.XgoCameraZoom", 0x26bb9ab8c46acad4}, {"github.com/goplus/spx/v4.XgoCompare", 0xa87ab8f72e9ba1e8}, {"github.com/goplus/spx/v4.XgoEqual", 0x1cf141d29a5c1ce6},

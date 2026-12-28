@@ -32,7 +32,6 @@ var ixgenArchive string
 // NewHost returns the generated bindings and XGo project declarations.
 func NewHost() xgo.Host {
 	h := xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main", Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}}, Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
-		VM:        true,
 		Factory:   "XgoNewGame",
 		Launch:    "spx.XgoLaunch",
 		CloneFlag: "XgoCloneInstance",

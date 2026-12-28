@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/goplus/mod v0.22.1
 	github.com/goplus/spbase v0.1.1
-	github.com/joeykchen/ixgo2 v0.0.0-20261228114751-afd4f9b4556f
+	github.com/joeykchen/ixgo2 v0.0.0-20261228125928-c541132d4007
 	github.com/visualfc/gid v0.3.6
 	golang.org/x/mobile v0.0.0-20220518205345-8578da9835fd
 	golang.org/x/mod v0.43.0

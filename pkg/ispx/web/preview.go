@@ -151,8 +151,8 @@ func (s *session) stopLocked() {
 // Set by the publisher only in a project-specific runtime.
 var releaseSHA256 string
 
-// Published checks a release before running the game. A generic build can
-// still accept the legacy image-only input.
+// Published checks a release before running the game. Generic builds also
+// accept a standalone image in the current format.
 func Published(host ispx.ReleaseHost) Loader {
 	host.Extensions = slices.Clone(host.Extensions)
 	host.ExtensionSpecs = slices.Clone(host.ExtensionSpecs)
