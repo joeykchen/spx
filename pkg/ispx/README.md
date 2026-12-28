@@ -230,7 +230,7 @@ fmt.Println(*game.XGoFieldPtr("score").(*int)) // 42
 
 `Instantiate` 内的同步挂载沿用本次调用的预算和取消信号。返回后直接调用 `MainEntry` 或精灵 `Main` 属于保留回调。默认每 4096 条指令向引擎协程请求下一段预算。在协程外运行长脚本时，预算耗尽会触发 `ixgo2.ErrBudget`。无窗口工具可在实例化前通过 `p.OnInstance = func(i *ixgo2.Instance) { i.SetCallbackYield(ixgo2.DefaultBudget, nil) }` 选用较大的有限预算。需要跨帧执行时使用 `RunMain` 或 `RunSession`。
 
-`XGoFieldPtr` 暴露标量字段的实时地址，具名整数和浮点字段保留底层位宽。监视器和滑块在原生与 Web 解释模式下共享这些地址。生成器只为已声明的框架类型生成 Web 属性读取方法，其中包括 `Camera.Zoom`。
+`XGoFieldPtr` 暴露标量字段的实时地址，具名整数和浮点字段保留底层位宽。监视器和滑块在原生与 Web 解释模式下共享这些地址。生成器只为已声明的框架类型生成 Web 属性读取方法，其中包括 `Camera.Zoom`。`GetTargetProperty("Camera", "zoom")` 和舞台监视器优先查找项目中同名的字段或精灵，再使用舞台相机。
 
 [离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Publisher())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
 

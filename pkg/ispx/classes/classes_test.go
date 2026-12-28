@@ -179,8 +179,12 @@ func TestStaticFieldLookupInsidePrivateStorage(t *testing.T) {
 // Enumerate the native API independently of the player generator. Binding a
 // getter must never invoke it, since some getters need a running engine.
 func TestPlayerProperties(t *testing.T) {
+	// Enumerate promoted methods with a receiver, then bind through the
+	// interface field used by Game.Camera. No getter needs to run.
+	var camera spx.Camera = new(struct{ spx.Camera })
 	for _, tc := range []struct{ api, target any }{
 		{new(spx.Game), new(Game)},
+		{camera, &camera},
 		{new(spx.SpriteImpl), new(Sprite)},
 		{new(spx.List), new(spx.List)},
 		{new(spx.Value), new(spx.Value)},
@@ -189,7 +193,7 @@ func TestPlayerProperties(t *testing.T) {
 		v := reflect.ValueOf(tc.target).Elem()
 		for i := range api.NumMethod() {
 			m := api.Method(i)
-			if m.Type.NumIn() != 1 || m.Type.NumOut() != 1 || m.Name == "WaitNextFrame" {
+			if !coreproject.IsMonitorGetter(m.Name, m.Type.NumIn()-1, m.Type.NumOut()) {
 				continue
 			}
 			if coreproject.ResolveMemberValueEval(v, m.Name, 0) == nil {

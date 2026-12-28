@@ -576,6 +576,11 @@ func TestPlayerStageCamera(t *testing.T) {
 		g.gamer = stage
 		camera := &propertyCamera{scale: 2.5}
 		g.Camera = camera
+		for _, name := range []string{"camera", "lifecycle", "Cache"} {
+			if _, from := resolvePropertyTarget(g.propertyRootValue(), name); from >= 0 {
+				t.Errorf("%T exposed internal target %q", stage, name)
+			}
+		}
 		if got := g.GetTargetProperty("Camera", "zoom"); got.Float() != camera.scale {
 			t.Errorf("%T camera property = %v", stage, got.Raw())
 		}
