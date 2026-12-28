@@ -11,10 +11,7 @@ packages="$(go list ./...)"
 while IFS= read -r package; do
   # A trailing slash matches both a package tree's root and its children.
   case "$package/" in
-    # Exclude examples and generated bindings (covered through pkg/ispx).
-    /|\
-    "$module_path"/test/*|"$module_path"/tutorial/*|\
-    "$module_path"/pkg/ispx/internal/pkg/*) continue ;;
+    /|"$module_path"/test/*|"$module_path"/tutorial/*) continue ;;
   esac
   test_packages+=("$package")
 done <<< "$packages"

@@ -1,7 +1,7 @@
 var Module = null
 
 /**
- * @typedef {{ lastModified: number }} FileMeta - Timestamp in milliseconds since Unix epoch.
+ * @typedef {{ lastModified?: number, sha256?: string }} FileMeta - Preview timestamp or verified release digest.
  * @typedef {{ [path: string]: FileMeta | null }} FilesMeta - Null entries need resync.
  */
 
@@ -276,25 +276,64 @@ class GameRunner {
     }
 
     async initGame(files) {
-        await profiler.profile('updateEngineFiles', () => this.updateEngineFiles(files));
+        const published = !!(files['program.ixb'] && files['program.ixb.json']);
+        if (published) files = await this.verifyPublishedFiles(files);
+        await profiler.profile('updateEngineFiles', () => this.updateEngineFiles(files, published));
         await profiler.profile('buildGame', () => this.buildGame(files));
     }
 
-    updateEngineFiles(files) {
+    async verifyPublishedFiles(files) {
+        // Keep the verified bytes stable while Web Crypto yields to the caller.
+        const snapshot = Object.create(null);
+        for (const [path, { content }] of Object.entries(files)) {
+            if (path.endsWith('/') || path.startsWith('.') || path.includes('/.')) continue;
+            // Prevent an unverified path from aliasing a verified engine file.
+            if (path.startsWith('/') || path.includes('//')) {
+                throw new Error(`Invalid published path ${path}`);
+            }
+            const bytes = ArrayBuffer.isView(content)
+                ? new Uint8Array(content.buffer, content.byteOffset, content.byteLength)
+                : new Uint8Array(content);
+            snapshot[path] = { content: bytes.slice().buffer };
+        }
+        const json = new TextDecoder().decode(snapshot['program.ixb.json'].content);
+        const assets = JSON.parse(json)?.assets;
+        if (!assets || typeof assets !== 'object' || Array.isArray(assets)) {
+            throw new Error('Invalid assets in program.ixb.json');
+        }
+        const subtle = globalThis.crypto?.subtle;
+        for (const [path, file] of Object.entries(snapshot)) {
+            if (!path.startsWith('assets/')) continue;
+            if (!Object.hasOwn(assets, path)) throw new Error(`Unexpected published asset ${path}`);
+            if (!subtle?.digest) throw new Error('Published assets require Web Crypto SHA-256');
+            const digest = await subtle.digest('SHA-256', file.content);
+            file.sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+            if (assets[path] !== file.sha256) throw new Error(`SHA-256 mismatch for ${path}`);
+            delete assets[path];
+        }
+        const [missing] = Object.keys(assets);
+        if (missing !== undefined) throw new Error(`Missing published asset ${missing}`);
+        return snapshot;
+    }
+
+    updateEngineFiles(files, published = false) {
         /** @type {Array<{ name: string, data: Uint8Array }>} */
         const updatedFiles = [];
         const previousMeta = this.projectFilesMeta;
         /** @type {FilesMeta} */
         const nextMeta = Object.create(null);
-        for (const [path, { lastModified, content }] of Object.entries(files)) {
+        for (const [path, { lastModified, content, sha256 }] of Object.entries(files)) {
             // ZIP archives may include directory entries.
             if (path.endsWith('/')) {
                 continue;
             }
-            nextMeta[path] = { lastModified };
             const saved = previousMeta[path];
-            if (saved != null && saved.lastModified === lastModified) {
-                continue;
+            if (published) {
+                nextMeta[path] = { sha256 };
+                if (sha256 && saved?.sha256 === sha256) continue;
+            } else {
+                nextMeta[path] = { lastModified };
+                if (saved && 'lastModified' in saved && saved.lastModified === lastModified) continue;
             }
             updatedFiles.push({ name: path, data: new Uint8Array(content) });
         }
@@ -320,7 +359,7 @@ class GameRunner {
         /** @type {{ [path: string]: Uint8Array }} */
         const nonAssetFiles = {};
         for (const [path, file] of Object.entries(files)) {
-            if (path.endsWith(".spx") || path.endsWith(".xgo") || path.endsWith('.json')) {
+            if (path === 'program.ixb' || /\.(spx|xgo|gop|gox|json)$/.test(path)) {
                 nonAssetFiles[path] = new Uint8Array(file.content);
             }
         }

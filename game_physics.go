@@ -110,7 +110,7 @@ func (p *Game) DebugDrawLines(points []float64, color Color) {
 	}
 }
 
-func (p *Game) applyPhysicsSettings(settings coreproject.SystemSettings) {
+func (p *Game) applyPhysicsSettings(settings coreproject.SystemSettings, classes []string) {
 	p.physicsEnabled = settings.PhysicsEnabled
 	// Project validation requires exactly one of physics and automatic touch layers.
 	p.autoTouchLayers = !settings.PhysicsEnabled
@@ -129,7 +129,7 @@ func (p *Game) applyPhysicsSettings(settings coreproject.SystemSettings) {
 	p.touchFilters = nil
 	p.touchEntries = nil
 	if p.autoTouchLayers {
-		p.touchFilters = p.buildTouchFilters()
+		p.touchFilters = buildTouchFilters(classes)
 	}
 }
 
@@ -224,11 +224,10 @@ func (p *Game) dispatchTouchEvents() {
 	p.triggerEvents = base.Reset(p.triggerEvents, 0)
 }
 
-func (p *Game) buildTouchFilters() map[string]*touchFilter {
-	filters := make(map[string]*touchFilter, len(p.spriteTypes))
-	for name := range p.spriteTypes {
-		layerIndex := len(filters) % touchLayerCount
-		filters[name] = &touchFilter{Layer: 1 << layerIndex}
+func buildTouchFilters(classes []string) map[string]*touchFilter {
+	filters := make(map[string]*touchFilter, len(classes))
+	for i, name := range classes {
+		filters[name] = &touchFilter{Layer: 1 << (i % touchLayerCount)}
 	}
 	return filters
 }

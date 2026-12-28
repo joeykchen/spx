@@ -34,13 +34,10 @@ type launcherSource struct {
 	effectivePath    string
 	selectedVersion  string
 	effectiveVersion string
-	goCommand        string
-	workDir          string
-	goWork           string
-	graphFlags       []string
-	env              []string
-	protectedFiles   []string
-	verifyGraph      func(context.Context) error
+	launcherGraphQuery
+	interpreter    launcherInterpreter
+	protectedFiles []string
+	verifyGraph    func(context.Context) error
 }
 
 type listedModule struct {
@@ -110,9 +107,9 @@ func resolveLauncherInputs(ctx context.Context, projectDir, goCommand string) (l
 	return project, launcherSource{
 		main: spx.Main, sourceMode: sourceMode, root: root, effectivePath: effectivePath,
 		selectedVersion: selectedVersion, effectiveVersion: effectiveVersion,
-		goCommand: goCommand, workDir: projectDir, goWork: goWork, graphFlags: flags,
-		env: graphEnv, protectedFiles: launcherGraphProtectedFiles(verifier.files(), flags),
-		verifyGraph: verifier.verify,
+		launcherGraphQuery: verifier.query, interpreter: verifier.expected.interpreter,
+		protectedFiles: launcherGraphProtectedFiles(verifier.files(), flags),
+		verifyGraph:    verifier.verify,
 	}, nil
 }
 

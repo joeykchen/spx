@@ -34,12 +34,37 @@ func WritableField(field reflect.Value) reflect.Value {
 	return reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem()
 }
 
+// DynamicFields lets a project expose live fields without exposing its
+// implementation fields. A missing name must not fall through to reflection.
+type DynamicFields interface {
+	XGoFieldPtr(name string) any
+}
+
+// DynamicSprite identifies a mounted original and initializes runtime
+// clones from their immediate parent. S is the framework's sprite interface.
+type DynamicSprite[S any] interface {
+	XGoClassName() string
+	XGoCloneMain(parent S)
+}
+
+// DynamicGroups declares named groups and replaces their members as a unit.
+// An empty class name leaves the target to native field resolution.
+type DynamicGroups[S any] interface {
+	XGoGroupClass(name string) string
+	XGoSetGroup(name string, items []S)
+}
+
 func FindFieldPtr(v reflect.Value, name string, from int) any {
 	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	if v.Kind() != reflect.Struct || !v.CanAddr() {
 		return nil
+	}
+	if addr := v.Addr(); addr.CanInterface() {
+		if fields, ok := reflect.TypeAssert[DynamicFields](addr); ok {
+			return fields.XGoFieldPtr(name)
+		}
 	}
 	t := v.Type()
 	for i, n := from, v.NumField(); i < n; i++ {

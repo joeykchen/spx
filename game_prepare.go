@@ -32,14 +32,17 @@ import (
 // projectPlan owns parsed input. Preparing it neither changes live game
 // fields nor allocates engine objects; applying it consumes the same input.
 type projectPlan struct {
-	settings coreproject.SystemSettings
-	display  coreproject.DisplaySettings
-	sprites  map[string]spritePlan
-	stage    []stageEntry
-	tilemap  tilemap.LoadResult
+	settings     coreproject.SystemSettings
+	display      coreproject.DisplaySettings
+	fields       []spriteBinding
+	sprites      map[string]spritePlan
+	stage        []stageEntry
+	touchClasses []string
+	tilemap      tilemap.LoadResult
 }
 
 type spritePlan struct {
+	binding *spriteBinding // nil for lazy prototypes.
 	*spriteTypeInfo
 	preparedSprite
 }
@@ -57,11 +60,22 @@ type stageEntry struct {
 	measure   coreproject.MeasureShape
 }
 
-// stageSprite binds the same direct field on the preparation copy and live game.
-type stageSprite struct {
-	field      int
-	typ        reflect.Type
-	properties []spriteOverrides
+// Include classes inferred from live fields and nonempty groups even when
+// their prototypes are cached. A stable order makes layer reuse repeatable.
+func (p *Game) collectTouchClasses(stage []stageEntry) []string {
+	names := slices.Collect(maps.Keys(p.spriteTypes))
+	for i := range stage {
+		entry := &stage[i]
+		name := entry.prototype
+		if len(entry.sprite.properties) != 0 {
+			name = entry.sprite.name
+		}
+		if name != "" && p.spriteTypes[name] == nil {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (p *Game) prepareProject(fs spxfs.Dir, proj *coreproject.ProjectConfig, gamer reflect.Value) (projectPlan, error) {
@@ -77,32 +91,31 @@ func (p *Game) prepareProject(fs spxfs.Dir, proj *coreproject.ProjectConfig, gam
 		display:  coreproject.ResolveDisplaySettings(proj),
 		sprites:  make(map[string]spritePlan),
 	}
-	// Allocate pointer/interface fields on a copy so stage target validation
-	// sees their eventual types without publishing partially loaded fields.
-	var preview reflect.Value
 	if gamer.IsValid() {
-		if !gamer.CanAddr() {
-			return plan, fmt.Errorf("game value is not addressable")
+		plan.fields, err = p.spriteFields(gamer)
+		if err != nil {
+			return plan, err
 		}
-		preview = reflect.New(gamer.Type()).Elem()
-		preview.Set(gamer)
-		for i := range preview.NumField() {
-			name, sprite := p.allocSpriteField(preview, i)
-			if sprite == nil {
+		for i, field := range plan.fields {
+			if !field.needsConfig(p) {
 				continue
 			}
-			prepared, err := prepareSprite(fs, name, reflect.TypeOf(sprite).Elem(), gamer)
+			prepared, err := prepareSprite(fs, field.name, field.typ, gamer)
 			if err != nil {
-				return plan, fmt.Errorf("load sprite %q: %w", name, err)
+				return plan, fmt.Errorf("load sprite %q: %w", field.name, err)
 			}
-			plan.sprites[name] = prepared
+			prepared.binding = &plan.fields[i]
+			plan.sprites[field.name] = prepared
 		}
 	}
 	plan.tilemap, err = tilemap.Load(fs, proj.TilemapPath)
 	if err != nil {
 		return plan, fmt.Errorf("load tilemap %q: %w", proj.TilemapPath, err)
 	}
-	plan.stage, err = p.prepareStageEntries(fs, preview, proj.Zorder, &plan)
+	plan.stage, err = p.prepareStageEntries(fs, gamer, proj.Zorder, &plan)
+	if err == nil && !settings.PhysicsEnabled {
+		plan.touchClasses = p.collectTouchClasses(plan.stage)
+	}
 	return plan, err
 }
 
@@ -130,31 +143,6 @@ func (p *Game) prepareSpritePrototype(fs spxfs.Dir, name string, typ reflect.Typ
 		return fmt.Errorf("sprite %q prototype type %s does not match %s", name, actual, typ)
 	}
 	return nil
-}
-
-// Allocate all eligible fields, but return only registered sprites to load.
-// Registered non-sprite interface fields are initialized too.
-func (g *Game) allocSpriteField(v reflect.Value, i int) (string, Sprite) {
-	name := v.Type().Field(i).Name
-	field := coreproject.WritableField(v.Field(i))
-	value := field.Addr()
-	switch field.Kind() {
-	case reflect.Pointer:
-		if field.Type().Implements(spriteInterfaceType) {
-			value = reflect.New(field.Type().Elem())
-			field.Set(value)
-		}
-	case reflect.Interface:
-		if typ, ok := g.spriteTypes[name]; ok {
-			value = reflect.New(typ)
-			field.Set(value)
-		}
-	}
-	if g.spriteTypes[name] == nil {
-		return name, nil
-	}
-	sprite, _ := reflect.TypeAssert[Sprite](value)
-	return name, sprite
 }
 
 func (p *Game) prepareStageEntries(fs spxfs.Dir, gamer reflect.Value, entries []any, plan *projectPlan) ([]stageEntry, error) {
@@ -188,15 +176,22 @@ func (p *Game) prepareStageEntry(fs spxfs.Dir, gamer reflect.Value, raw any, pla
 	var err error
 	switch entry.kind {
 	case "sprite", "sprites":
-		entry.sprite, err = prepareStageSprite(gamer, shape, entry.kind == "sprites")
-		if err != nil || entry.kind == "sprite" || len(entry.sprite.properties) == 0 {
+		name, ok := shape["target"].(string)
+		if !ok || name == "" {
+			return entry, fmt.Errorf("stage shape target must be a non-empty string")
+		}
+		if entry.kind == "sprite" {
+			entry.sprite, err = p.prepareSpriteObject(gamer, name, shape, plan)
+			break
+		}
+		entry.sprite, err = p.prepareSpriteGroup(gamer, name, shape["items"])
+		if err != nil || len(entry.sprite.properties) == 0 {
 			return entry, err
 		}
-		entry.prototype = entry.sprite.typ.Name()
-		if err = p.prepareSpritePrototype(fs, entry.prototype, entry.sprite.typ, gamer, plan); err != nil {
-			return entry, err
+		target := entry.sprite
+		if err = p.prepareSpritePrototype(fs, target.name, target.typ, gamer, plan); err == nil {
+			_, err = inspectCloneType(target.typ)
 		}
-		_, err = inspectCloneType(entry.sprite.typ)
 	case "stageMonitor", "monitor":
 		entry.monitor, err = prepareMonitor(shape)
 	case "measure":
@@ -287,70 +282,42 @@ func prepareAnimationFrame(animation, field string, value any, layout *coreproje
 	return index, nil
 }
 
-func prepareStageSprite(gamer reflect.Value, shape coreproject.StageShape, multiple bool) (stageSprite, error) {
-	var entry stageSprite
-	target, ok := shape["target"].(string)
-	if !ok || target == "" {
-		return entry, fmt.Errorf("stage shape target must be a non-empty string")
+func (p *Game) prepareSpriteObject(root reflect.Value, name string, shape coreproject.StageShape, plan *projectPlan) (stageSprite, error) {
+	s, ready, err := p.bindStageObject(root, name, plan)
+	if err != nil {
+		return s, err
 	}
-	var items []any
-	if multiple {
-		items, ok = shape["items"].([]any)
-		if !ok {
-			return entry, fmt.Errorf("stage shape items must be an array")
-		}
+	props, err := parseSpriteOverrides(shape)
+	if err != nil {
+		return s, err
 	}
-	fieldType, ok := gamer.Type().FieldByName(target)
-	if !ok || len(fieldType.Index) != 1 {
-		kind := "sprite"
-		if multiple {
-			kind = "sprites"
-		}
-		return entry, fmt.Errorf("stage %s target %q is not defined", kind, target)
+	if !ready {
+		return s, fmt.Errorf("stage sprite target %q has no sprite value", name)
 	}
-	entry.field = fieldType.Index[0]
-	field := coreproject.WritableField(gamer.Field(entry.field))
-	if !multiple {
-		sprite, ok := stageSpriteValue(field).(Sprite)
-		if !ok {
-			return entry, fmt.Errorf("stage sprite target %q is not a sprite field", target)
-		}
-		properties, err := parseSpriteOverrides(shape)
-		if err == nil && spriteOf(sprite) == nil {
-			err = fmt.Errorf("stage sprite target %q has no sprite value", target)
-		}
-		entry.properties = []spriteOverrides{properties}
-		return entry, err
+	s.properties = []spriteOverrides{props}
+	return s, nil
+}
+
+func (p *Game) prepareSpriteGroup(root reflect.Value, name string, raw any) (stageSprite, error) {
+	items, ok := raw.([]any)
+	if !ok {
+		return stageSprite{}, fmt.Errorf("stage shape items must be an array")
 	}
-	if field.Kind() != reflect.Slice {
-		return entry, fmt.Errorf("stage sprites target %q is not a slice", target)
+	s, err := p.bindStageGroup(root, name)
+	if err != nil {
+		return s, err
 	}
-	typ := field.Type().Elem()
-	if typ.Kind() == reflect.Pointer {
-		typ = typ.Elem()
-	}
-	if typ.Kind() != reflect.Struct || !reflect.PointerTo(typ).Implements(spriteInterfaceType) {
-		return entry, fmt.Errorf("stage sprites target %q has invalid item type %s", target, field.Type().Elem())
-	}
-	entry.typ = typ
-	entry.properties = make([]spriteOverrides, len(items))
+	s.properties = make([]spriteOverrides, len(items))
 	for i, item := range items {
 		shape, ok := item.(coreproject.StageShape)
 		if !ok {
-			return entry, fmt.Errorf("stage sprites target %q item[%d] has invalid type %T", target, i, item)
+			return s, fmt.Errorf("stage sprites target %q item[%d] has invalid type %T", name, i, item)
 		}
-		properties, err := parseSpriteOverrides(shape)
+		props, err := parseSpriteOverrides(shape)
 		if err != nil {
-			return entry, fmt.Errorf("stage sprites target %q item[%d]: %w", target, i, err)
+			return s, fmt.Errorf("stage sprites target %q item[%d]: %w", name, i, err)
 		}
-		entry.properties[i] = properties
+		s.properties[i] = props
 	}
-	return entry, nil
-}
-
-func stageSpriteValue(field reflect.Value) any {
-	if field.Kind() == reflect.Pointer || field.Kind() == reflect.Interface {
-		return field.Interface()
-	}
-	return field.Addr().Interface()
+	return s, nil
 }

@@ -18,19 +18,24 @@ package project
 
 import "flag"
 
-type CommandLineEffects struct {
+// CommandLine holds the options for one project load.
+type CommandLine struct {
+	*flag.FlagSet
 	Verbose  bool
 	ShowHelp bool
 }
 
-func ParseCommandLineFlags(fs *flag.FlagSet, args []string, conf *Config) (CommandLineEffects, error) {
-	var effects CommandLineEffects
+// ParseCommandLineFlags shares the host's option values, never its flag
+// registry. Project options take precedence for this invocation. A nil host
+// selects only project options.
+func ParseCommandLineFlags(host *flag.FlagSet, args []string, conf *Config) (*CommandLine, error) {
+	fs := &CommandLine{FlagSet: flag.NewFlagSet("spx", flag.ContinueOnError)}
 	if conf.DontParseFlags {
-		return effects, nil
+		return fs, nil
 	}
 
-	fs.BoolVar(&effects.Verbose, "v", false, "print verbose information")
-	fs.BoolVar(&effects.ShowHelp, "h", false, "show help information")
+	fs.BoolVar(&fs.Verbose, "v", false, "print verbose information")
+	fs.BoolVar(&fs.ShowHelp, "h", false, "show help information")
 	shortFullscreen := fs.Bool("f", false, "full screen")
 	fullscreen := fs.Bool("fullscreen", false, "full screen")
 
@@ -47,10 +52,18 @@ func ParseCommandLineFlags(fs *flag.FlagSet, args []string, conf *Config) (Comma
 	fs.Bool("remote-debug", false, "remote Debug Mode")
 	fs.Bool("no-header", false, "disable engine's header output")
 
+	if host != nil {
+		fs.SetOutput(host.Output())
+		host.VisitAll(func(f *flag.Flag) {
+			if fs.Lookup(f.Name) == nil {
+				fs.Var(f.Value, f.Name, f.Usage)
+			}
+		})
+	}
 	if err := fs.Parse(args); err != nil {
-		return CommandLineEffects{}, err
+		return nil, err
 	}
 
 	conf.FullScreen = conf.FullScreen || *shortFullscreen || *fullscreen
-	return effects, nil
+	return fs, nil
 }

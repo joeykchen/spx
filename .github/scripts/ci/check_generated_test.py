@@ -11,12 +11,15 @@ from test_support import run_command, write_executable
 
 
 SCRIPT = Path(__file__).with_name("check_generated.sh")
-SPX_TYPES = "pkg/ispx/internal/pkg/github.com/goplus/spx/v4/export.types"
-SCRATCH_TYPES = "pkg/ispx/internal/pkg/github.com/goplus/spx/v4/pkg/scratchcompat/export.types"
+ARCHIVE = "pkg/ispx/internal/hostgen/api.zip"
+HOST = "pkg/ispx/internal/hostgen/bindings_gen.go"
+RUNTIME = "pkg/ispx/internal/hostgen/runtime/bindings_gen.go"
+CLASSES = "pkg/ispx/classes/classes_gen.go"
 BINDING = "internal/gdengine/manager.gen.go"
-TRACKED_OUTPUTS = (SPX_TYPES, SCRATCH_TYPES, BINDING)
+PROPERTIES = "internal/core/project/method_player_gen.go"
+TRACKED_OUTPUTS = (ARCHIVE, HOST, RUNTIME, CLASSES, PROPERTIES, BINDING)
 CODEGEN = "-C internal/cmd/codegen run ."
-GENERATE = "generate ./pkg/ispx"
+GENERATE = "generate ./internal/core/project ./pkg/ispx"
 
 
 class GeneratedFilesTest(unittest.TestCase):
@@ -28,6 +31,9 @@ class GeneratedFilesTest(unittest.TestCase):
         self.script = self.root / ".github/scripts/ci/check_generated.sh"
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(SCRIPT, self.script)
+        lock = self.root / "internal/release/runtime.lock.json"
+        lock.parent.mkdir(parents=True)
+        lock.write_text('{"toolchain":{"go":"1.26.5"}}')
         for name in TRACKED_OUTPUTS:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +52,9 @@ class GeneratedFilesTest(unittest.TestCase):
 set -eu
 echo "$SPX_MODULE_SRC $*" >> "$TRACE"
 if [ "$1" = generate ]; then
+    test "$SPX_GENERATE_CHECK" = 1
+    test "$IXGO2GEN_CHECK" = 1
+    test "$GOTOOLCHAIN" = go1.26.5
     case "$CHANGE" in
         write) echo generated > "$TARGET" ;;
         delete) rm -- "$TARGET" ;;
@@ -88,13 +97,13 @@ if [ "$*" = "$FAIL_COMMAND" ]; then exit 17; fi
         self.assertEqual(result.returncode, 1)
         self.assertIn("?? new-output/file.gen.go", result.stderr)
 
-    def test_staged_snapshot_is_reported_after_generation(self):
-        (self.root / SPX_TYPES).write_text("staged\n")
-        self.git("add", SPX_TYPES)
+    def test_staged_archive_is_reported_after_generation(self):
+        (self.root / ARCHIVE).write_text("staged\n")
+        self.git("add", ARCHIVE)
         result = self.run_check()
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.trace.read_text().splitlines(), self.expected_calls)
-        self.assertIn(SPX_TYPES, result.stderr)
+        self.assertIn(ARCHIVE, result.stderr)
         self.assertIn("+staged", result.stdout)
 
     def test_generator_failure_stops_following_phases(self):
@@ -104,7 +113,7 @@ if [ "$*" = "$FAIL_COMMAND" ]; then exit 17; fi
                 self.assertEqual(result.returncode, 17, result.stderr)
                 self.assertEqual(self.trace.read_text().splitlines(), self.expected_calls[:index])
 
-    def test_cannot_opt_out_of_snapshot_checks(self):
+    def test_cannot_opt_out_of_binding_checks(self):
         result = self.run_check("--check-export-types", "false")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.trace.exists())

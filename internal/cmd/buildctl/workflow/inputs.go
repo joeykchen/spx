@@ -28,16 +28,20 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+
+	"github.com/goplus/spx/v4/internal/cmd/buildctl/tool"
 )
 
 // Ask Go for the selected sources, including build tags, local replacements,
 // CGo and go:embed files. A workspace can select newer dependencies than go.mod.
 func goInputs(root, pkg string, recipes ...string) (string, error) {
-	cmd := exec.Command("go", "list", "-deps", "-json=Dir,Module,GoFiles,CgoFiles,CFiles,CXXFiles,HFiles,SFiles,SysoFiles,EmbedFiles", pkg)
+	cmd := exec.Command("go", "list", "-deps", "-json=Dir,Module,GoFiles,CgoFiles,CFiles,CXXFiles,HFiles,SFiles,SysoFiles,EmbedFiles")
 	cmd.Dir = root
 	if pkg == "./cmd/ispx" {
+		cmd.Args = append(cmd.Args, tool.WebBuildTags)
 		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	}
+	cmd.Args = append(cmd.Args, pkg)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {

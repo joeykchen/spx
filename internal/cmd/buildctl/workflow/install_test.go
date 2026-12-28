@@ -54,7 +54,9 @@ func newInstallFixture(t *testing.T) *installFixture {
 	writeWorkflowTool(t, filepath.Join(bin, "go"), `case " $* " in *" ${FAIL_GO:-none} "*) exit 23 ;; esac
 case "$1" in
     env) if [ "$2" = GOROOT ]; then echo "$WORKFLOW_ROOT"; else echo '{}'; fi ;;
-    list) printf '{"Dir":"%s/%s","Module":{"Main":true},"GoFiles":["main.go"]}' "$WORKFLOW_ROOT" "$4" ;;
+    list)
+        while [ "$#" -gt 1 ]; do shift; done
+        printf '{"Dir":"%s/%s","Module":{"Main":true},"GoFiles":["main.go"]}' "$WORKFLOW_ROOT" "$1" ;;
     build) while [ "$1" != -o ]; do shift; done; printf built > "$2" ;;
 esac
 `)

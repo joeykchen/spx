@@ -42,6 +42,7 @@ type webRuntime struct {
 	templateDir    string
 	interpreterDir string
 	wasmPath       string
+	runnerPath     string // source builds use the loader from the same Go toolchain
 }
 
 func (cmd *CmdTool) webRuntime(mode string) webRuntime {
@@ -59,6 +60,13 @@ func (r webRuntime) checkEngine() error {
 
 func (r webRuntime) checkInterpreter() error {
 	files := spxpath.BrowserFiles(r.interpreterDir, r.mode)
+	if r.runnerPath != "" {
+		for i, path := range files {
+			if filepath.Base(path) == "go.wasm.exec.js" {
+				files[i] = r.runnerPath
+			}
+		}
+	}
 	return spxpath.CheckRuntimeFiles(append([]string{r.wasmPath}, files...)...)
 }
 
@@ -155,6 +163,15 @@ func (r webRuntime) validate() error {
 
 func (cmd *CmdTool) buildWebBundle(mode string) error {
 	assets := cmd.webRuntime(mode)
+	if root := cmd.Args.SPXRoot; root != "" {
+		var err error
+		assets.wasmPath, err = ixWebHost(root, nil, true)
+		if err != nil {
+			return err
+		}
+		assets.runnerPath = ixRunner(assets.wasmPath)
+		assets.interpreterDir = filepath.Join(root, "cmd", "ispx", "web")
+	}
 	if err := assets.validate(); err != nil {
 		return err
 	}
@@ -194,12 +211,17 @@ func (cmd *CmdTool) buildWebBundle(mode string) error {
 }
 
 func (r webRuntime) copyWasm(dir string) error {
+	if r.runnerPath != "" {
+		if err := fileutil.CopyFile(r.runnerPath, filepath.Join(dir, "go.wasm.exec.js")); err != nil {
+			return fmt.Errorf("copy Web interpreter loader: %w", err)
+		}
+	}
 	dst := filepath.Join(dir, "ispx.wasm")
 	if err := fileutil.CopyFile(r.wasmPath, dst); err != nil {
 		return fmt.Errorf("failed to copy interpreter wasm from %s: %w", r.wasmPath, err)
 	}
 	// Minigames either use raw WASM or recompress it during preparation.
-	if src := r.wasmPath + ".br"; r.mode != webmode.Minigame && util.IsFileExist(src) {
+	if src := r.wasmPath + ".br"; r.runnerPath == "" && r.mode != webmode.Minigame && util.IsFileExist(src) {
 		if err := fileutil.CopyFile(src, dst+".br"); err != nil {
 			return fmt.Errorf("failed to copy compressed ispx wasm from %s: %w", src, err)
 		}

@@ -243,13 +243,15 @@ class GoBuildWorkflowTest(unittest.TestCase):
         for step in job["steps"]:
             self.assertFalse({"GOOS", "GOARCH"} & step.get("env", {}).keys())
         self.assertEqual(named_step(job, "Build cmd/ispxnative")["run"], "./build.sh")
+        self.assertEqual(named_step(job, "Build native bytecode host")["run"], "./build.sh --runtime")
 
     def test_build_discovery_preserves_packages_and_stops_on_failure(self):
         job = load_workflow(GO_BUILD_WORKFLOW_PATH)["jobs"]["build-go"]
         script = step_script(job, "Build Go packages")
         trace = '''go() {
   if [ "$1" = list ]; then
-    printf '%s\\n' github.com/goplus/spx/v4 github.com/goplus/spx/v4/cmd/ispxnative github.com/goplus/spx/v4/fs
+    module=github.com/goplus/spx/v4
+    printf '%s\\n' "$module" "$module"/cmd/{ispx,ispx/compiler,ispxnative,ispxnative/runtime} "$module/fs"
     return "${LIST_EXIT:-0}"
   fi
   printf '%s\\n' "$*"
@@ -259,7 +261,9 @@ class GoBuildWorkflowTest(unittest.TestCase):
             with self.subTest(code=code):
                 result = run_shell(trace, env={"LIST_EXIT": str(code)})
                 self.assertEqual(result.returncode, code, result.stderr)
-                self.assertEqual(result.stdout, "build -v github.com/goplus/spx/v4 github.com/goplus/spx/v4/fs\n" if code == 0 else "")
+                module = "github.com/goplus/spx/v4"
+                expected = f"build -v {module} {module}/cmd/ispx/compiler {module}/fs\n"
+                self.assertEqual(result.stdout, expected if code == 0 else "")
 
 
 class ProductBuildWorkflowTest(unittest.TestCase):

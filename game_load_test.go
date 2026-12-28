@@ -623,8 +623,12 @@ func TestAllocSpriteFieldsUsesGeneratedStorage(t *testing.T) {
 		"value":   reflect.TypeFor[projectTestSprite](),
 	}}
 	fields := reflect.ValueOf(&holder).Elem()
+	bindings, err := game.spriteFields(fields)
+	if err != nil || len(bindings) != 3 {
+		t.Fatalf("sprite fields: %v, %v", bindings, err)
+	}
 	for i, wantName := range []string{"pointer", "iface", "value"} {
-		name, sprite := game.allocSpriteField(fields, i)
+		name, sprite := bindings[i].name, bindings[i].init(fields)
 		want := []Sprite{holder.pointer, holder.iface, &holder.value}[i]
 		if name != wantName || sprite == nil || sprite != want {
 			t.Fatalf("field %q = %v, want %q bound to its live field", name, sprite, wantName)
@@ -751,6 +755,10 @@ func TestPrepareProjectEmptyGroupDoesNotReadPrototype(t *testing.T) {
 	}
 	if len(game.Items) != 1 || game.Items[0] != original {
 		t.Fatal("preparation replaced the live group")
+	}
+	game.applyStageEntries(reflect.ValueOf(game).Elem(), &plan)
+	if game.Items == nil || len(game.Items) != 0 {
+		t.Fatal("applying the empty group did not replace Items")
 	}
 }
 
@@ -1110,6 +1118,48 @@ func TestInstantiateStageSpriteSkipsRuntimeCloneLifecycle(t *testing.T) {
 	}
 	if dest.runtimeState.proxy == nil {
 		t.Fatal("stage instance proxy was not initialized")
+	}
+}
+
+func TestStageCostumeSurvivesAwake(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		initial int
+		shape   coreproject.StageShape
+		want    int
+	}{
+		{"override", 0, coreproject.StageShape{"costumeIndex": 1.0}, 1},
+		{"explicit zero", 1, coreproject.StageShape{"costumeIndex": 0.0}, 0},
+		{"omitted", 1, coreproject.StageShape{}, 1},
+		{"outside layout", 1, coreproject.StageShape{"costumeIndex": 2.0}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupCloneSpriteMgr(t)
+			source := newCloneAwakeOrderSprite(new(Game), "Ball")
+			source.setInitialCostumeIndex(tc.initial)
+			source.spriteState.defaultCostumeIndex = tc.initial
+			props, err := parseSpriteOverrides(tc.shape)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			slot := reflect.New(reflect.TypeOf(source).Elem()).Elem()
+			item, _ := instantiateStageSprite(slot, source, props)
+			item.awake()
+			if got := item.CostumeIndex(); got != tc.want {
+				t.Errorf("group item after awake = %d, want %d", got, tc.want)
+			}
+			if source.CostumeIndex() != tc.initial || source.spriteState.defaultCostumeIndex != tc.initial {
+				t.Fatal("group override changed the prototype")
+			}
+
+			source.initRuntimeProxy()
+			applySpriteOverrides(&source.SpriteImpl, props)
+			source.awake()
+			if got := source.CostumeIndex(); got != tc.want {
+				t.Errorf("single sprite after awake = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

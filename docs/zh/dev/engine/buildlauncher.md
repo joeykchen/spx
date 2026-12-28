@@ -18,7 +18,12 @@ module 元数据、选中的 bridge 源码或 pack 目录。
 bridge 使用当前 Go graph 选中的 SPX module 构建，支持 module cache、main
 module 和 local replacement，不依赖本地 XGo driver。
 命令固定本次调用的 `GOWORK` 和 `GOFLAGS`，并在 bridge 与 launcher 构建前后
-校验 module 选择和 graph 元数据；bridge 与 payload 通过内容摘要绑定。
+校验 module 选择和 graph 元数据。bridge 与 payload 通过内容摘要绑定。
+
+使用本地 SPX 源码构建时，`buildlauncher` 默认使用 Go 选定的 ixgo2 版本。
+联调本地解释器时，可将 `IXGO2_ROOT` 指向其源码目录。项目或工作区已有的
+映射优先。命令会校验本地路径，只将覆盖配置写入临时模块文件或工作区文件，
+保留项目原有配置。
 
 显式设置的 `SPX_RUNTIME_LOCAL_MANIFEST` 或 `SPX_RUNTIME_ASSET_DIR` 优先，校验失败时立即报错。
 其他情况优先使用已校验的发布缓存或下载。只有 Go 模块图选中了 SPX 源码工作树，且运行时尚未发布

@@ -85,8 +85,9 @@ func TestInitializeFlagsDefaults(t *testing.T) {
 }
 
 func TestParseFlagsPreservesExplicitValues(t *testing.T) {
+	t.Setenv("SPX_ROOT", "default checkout")
 	setTestCommandLine(t, "spx", "run",
-		"-path=", "-serveraddr=host:42", "-controller=Player", "-arch=arm64",
+		"--spx=chosen checkout", "-path=", "-serveraddr=host:42", "-controller=Player", "-arch=arm64",
 		"-tags=feature", "-target=", "-build=", "-mode=", "-o=out file",
 		"-servermode", "-headless", "-onlys", "-onlyc", "-nomap", "-install",
 		"-debugweb", "-fullscreen", "-movie", "-v", "-v=false",
@@ -96,7 +97,7 @@ func TestParseFlagsPreservesExplicitValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ExtraArgs{
-		CmdName: "run", Path: "", ServerAddr: "host:42",
+		CmdName: "run", SPXRoot: "chosen checkout", Path: "", ServerAddr: "host:42",
 		ServerMode: true, ControllerName: "Player",
 		HeadlessMode: true, Arch: "arm64",
 		OnlyServer: true, OnlyClient: true, Tags: "feature",

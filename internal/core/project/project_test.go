@@ -82,7 +82,7 @@ func TestDirectoryResourceNamesUsePOSIXSegments(t *testing.T) {
 }
 
 func TestDirectoryResourceNamesRejectInvalidSegments(t *testing.T) {
-	for _, name := range []string{"", ".", "..", "a/b", "bad\x00name"} {
+	for _, name := range []string{"", ".", "..", "a/b", "tmp/../Bell", "bad\x00name"} {
 		if _, err := LoadSpriteConfig(panicPathDir{}, name); err == nil {
 			t.Errorf("LoadSpriteConfig(%q) accepted an invalid path segment", name)
 		}
@@ -1301,17 +1301,17 @@ func TestFindFieldPtr(t *testing.T) {
 
 func TestParseCommandLineFlags(t *testing.T) {
 	for _, tt := range []struct {
-		name       string
-		args       []string
-		conf       Config
-		want       CommandLineEffects
-		fullscreen bool
-		wantErr    bool
+		name          string
+		args          []string
+		conf          Config
+		verbose, help bool
+		fullscreen    bool
+		wantErr       bool
 	}{
-		{name: "verbose fullscreen", args: []string{"-v", "-f"}, want: CommandLineEffects{Verbose: true}, fullscreen: true},
+		{name: "verbose fullscreen", args: []string{"-v", "-f"}, verbose: true, fullscreen: true},
 		{name: "fullscreen alias", args: []string{"-fullscreen"}, fullscreen: true},
 		{name: "independent fullscreen flags", args: []string{"-f", "-fullscreen=false"}, fullscreen: true},
-		{name: "help", args: []string{"-h"}, want: CommandLineEffects{ShowHelp: true}},
+		{name: "help", args: []string{"-h"}, help: true},
 		{name: "preserve fullscreen", conf: Config{FullScreen: true}, fullscreen: true},
 		{name: "invalid flag", args: []string{"-v", "-f", "-unknown"}, wantErr: true},
 		{name: "disabled parsing", args: []string{"-unknown"}, conf: Config{DontParseFlags: true}},
@@ -1320,14 +1320,39 @@ func TestParseCommandLineFlags(t *testing.T) {
 			fs := flag.NewFlagSet("test", flag.ContinueOnError)
 			fs.SetOutput(io.Discard)
 			conf := tt.conf
-			effects, err := ParseCommandLineFlags(fs, tt.args, &conf)
-			if (err != nil) != tt.wantErr || effects != tt.want || conf.FullScreen != tt.fullscreen {
-				t.Fatalf("ParseCommandLineFlags() = (%+v, %v), fullscreen %v; want (%+v, error %v), fullscreen %v", effects, err, conf.FullScreen, tt.want, tt.wantErr, tt.fullscreen)
+			flags, err := ParseCommandLineFlags(fs, tt.args, &conf)
+			if (err != nil) != tt.wantErr || conf.FullScreen != tt.fullscreen {
+				t.Fatalf("error=%v fullscreen=%v, want error=%v fullscreen=%v", err, conf.FullScreen, tt.wantErr, tt.fullscreen)
 			}
-			if tt.conf.DontParseFlags && fs.Lookup("v") != nil {
-				t.Fatal("disabled parsing registered flags")
+			if err == nil && (flags.Verbose != tt.verbose || flags.ShowHelp != tt.help) {
+				t.Fatalf("verbose=%v help=%v, want %v %v", flags.Verbose, flags.ShowHelp, tt.verbose, tt.help)
+			}
+			if fs.Lookup("v") != nil {
+				t.Fatal("registered a project flag on the host")
 			}
 		})
+	}
+}
+
+func TestProjectFlagsWithoutHost(t *testing.T) {
+	var conf Config
+	flags, err := ParseCommandLineFlags(nil, []string{"-v", "-fullscreen", "demo"}, &conf)
+	if err != nil || !flags.Verbose || !conf.FullScreen || flags.Arg(0) != "demo" {
+		t.Fatalf("standalone flags = %+v, fullscreen = %v, error = %v", flags, conf.FullScreen, err)
+	}
+}
+
+func TestRepeatedProjectFlags(t *testing.T) {
+	host := flag.NewFlagSet("host", flag.ContinueOnError)
+	fullscreen := host.Bool("f", false, "host flag")
+	for _, args := range [][]string{{"-f"}, nil} {
+		var conf Config
+		if _, err := ParseCommandLineFlags(host, args, &conf); err != nil {
+			t.Fatal(err)
+		}
+		if conf.FullScreen != (len(args) != 0) || *fullscreen || host.Lookup("fullscreen") != nil {
+			t.Fatalf("project flags leaked across loads with %v", args)
+		}
 	}
 }
 

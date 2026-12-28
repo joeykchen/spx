@@ -21,27 +21,25 @@ import (
 	"reflect"
 )
 
-type resolvedMember struct {
-	field        reflect.Value
-	method       reflect.Value
-	autoProperty bool
+//go:generate go run ../../cmd/propertygen
+
+// IsMonitorGetter applies the same rule to native methods and the Web
+// property table. WaitNextFrame returns a value but suspends the coroutine.
+// The parameter count excludes the receiver.
+func IsMonitorGetter(name string, params, results int) bool {
+	return params == 0 && results == 1 && name != "WaitNextFrame"
+}
+
+// A bound method retains its original function for explicit method text.
+// A lowercase property invokes read each time, as does a live field.
+type member struct {
+	read   func() any
+	method any
 }
 
 func ResolveMemberValueEval(target reflect.Value, name string, from int) func() any {
-	member := resolveMember(target, name, from)
-	if member.field.IsValid() {
-		return func() any {
-			return member.field.Interface()
-		}
-	}
-	if member.method.IsValid() {
-		m := member.method
-		return func() any {
-			return callMethodValue(m)
-		}
-	}
-
-	return nil
+	m, _ := resolveMember(target, name, from)
+	return m.read
 }
 
 func ResolveMemberStringEval(target reflect.Value, name string, from int) func() string {
@@ -58,46 +56,42 @@ func ResolveMemberStringEval(target reflect.Value, name string, from int) func()
 // ResolveMemberTextEval returns the rendered text and source value of a member.
 // The source value lets callers preserve type-specific formatting decisions.
 func ResolveMemberTextEval(target reflect.Value, name string, from int) func() (string, any) {
-	member := resolveMember(target, name, from)
-	if member.field.IsValid() {
-		return func() (string, any) {
-			value := member.field.Interface()
-			return fmt.Sprint(value), value
+	m, alias := resolveMember(target, name, from)
+	if m.read == nil {
+		return nil
+	}
+	return func() (string, any) {
+		if m.method != nil && !alias {
+			return fmt.Sprintf("%p", m.method), nil
 		}
+		v := m.read()
+		if alias {
+			switch v.(type) {
+			case float32, float64:
+				return fmt.Sprintf("%.2f", v), v
+			}
+		}
+		return fmt.Sprint(v), v
 	}
-	if member.method.IsValid() {
-		return makeMethodTextAccessor(member.method, member.autoProperty)
-	}
-
-	return nil
 }
 
-func resolveMember(target reflect.Value, name string, from int) resolvedMember {
-	ref := getValueRef(target, name, from)
-	if ref.IsValid() {
-		return resolvedMember{field: ref}
+func resolveMember(target reflect.Value, name string, from int) (member, bool) {
+	if ref := getValueRef(target, name, from); ref.IsValid() {
+		return member{read: ref.Interface}, false
 	}
-
-	targetForMethod := target
-	if target.Kind() != reflect.Ptr && target.CanAddr() {
-		targetForMethod = target.Addr()
+	if target.Kind() != reflect.Pointer && target.CanAddr() {
+		target = target.Addr()
 	}
-
-	aliasName := aliasNameOf(name, true)
-
-	m := targetForMethod.MethodByName(name)
-	if methodHasAutoProperty(m) {
-		return resolvedMember{method: m}
+	if !target.IsValid() || !target.CanInterface() {
+		return member{}, false
 	}
-
-	if !m.IsValid() && aliasName != "" && aliasName != name {
-		mAlias := targetForMethod.MethodByName(aliasName)
-		if methodHasAutoProperty(mAlias) {
-			return resolvedMember{method: mAlias, autoProperty: true}
-		}
+	// Only exported methods can be getters. XGo maps a leading lowercase
+	// letter to its uppercase spelling after the exact field search.
+	alias := name != "" && name[0] >= 'a' && name[0] <= 'z'
+	if alias {
+		name = string(rune(name[0])+('A'-'a')) + name[1:]
 	}
-
-	return resolvedMember{}
+	return lookupMethod(target, name), alias
 }
 
 func getValueRef(target reflect.Value, name string, from int) reflect.Value {
@@ -105,44 +99,4 @@ func getValueRef(target reflect.Value, name string, from int) reflect.Value {
 		return reflect.ValueOf(valPtr).Elem()
 	}
 	return reflect.Value{}
-}
-
-// aliasNameOf mimics gogen's aliasNameOf logic:
-// For methods, lowercase names are mapped to uppercase (e.g., "add" -> "Add").
-func aliasNameOf(name string, isMethod bool) string {
-	if isMethod && name != "" {
-		if c := name[0]; c >= 'a' && c <= 'z' {
-			return string(rune(c)+('A'-'a')) + name[1:]
-		}
-	}
-	return ""
-}
-
-// methodHasAutoProperty checks if a method value is a valid auto-property getter.
-func methodHasAutoProperty(m reflect.Value) bool {
-	if !m.IsValid() {
-		return false
-	}
-	mType := m.Type()
-	return mType.NumIn() == 0 && mType.NumOut() == 1
-}
-
-func makeMethodTextAccessor(m reflect.Value, autoProperty bool) func() (string, any) {
-	return func() (string, any) {
-		if !autoProperty {
-			return fmt.Sprintf("%p", m.Interface()), nil
-		}
-		result := callMethodValue(m)
-		if fVal, ok := result.(float64); ok {
-			return fmt.Sprintf("%.2f", fVal), result
-		}
-		if f32Val, ok := result.(float32); ok {
-			return fmt.Sprintf("%.2f", f32Val), result
-		}
-		return fmt.Sprint(result), result
-	}
-}
-
-func callMethodValue(m reflect.Value) any {
-	return m.Call(nil)[0].Interface()
 }

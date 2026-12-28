@@ -52,6 +52,7 @@ type CmdTool struct {
 	GoModTemplate string
 
 	launcherBuilder launcherBuilder
+	engineTail      []string
 }
 
 // RunCmd runs the CLI.
@@ -112,8 +113,18 @@ func cliPath() (string, error) {
 
 // handleInterpretedRunCommand runs the interpreted-mode command with minimal setup.
 func (cmd *CmdTool) handleInterpretedRunCommand() error {
+	if cmd.Args.Mode == "builder" || cmd.Args.Mode == "web" {
+		if err := cmd.runIxgo2Web(); err != nil {
+			return fmt.Errorf("--mode %s: %w", cmd.Args.Mode, err)
+		}
+		return nil
+	}
+	if !cmd.Args.Movie {
+		return cmd.runIxgo2Desktop()
+	}
+	// Keep movie output available after the engine exits.
 	args := cmd.runArgs(cmd.runtimeTempDir())
-	return cmd.RunInterpreted(args...)
+	return cmd.RunInterpreted(append(args, cmd.engineTail...)...)
 }
 
 // executeEditor runs the editor command.

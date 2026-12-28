@@ -71,7 +71,7 @@ func (p *Game) loadGame(resource any, generation uint64) (err error) {
 	}
 
 	title := p.applyRuntimeConfig(opened.Config)
-	p.applySystemSettings(plan.settings)
+	p.applySystemSettings(&plan)
 	p.startLoad(opened.FS)
 	p.applySpriteFields(gamer, &plan)
 	p.applyPreparedStage(gamer, &opened.Project, generation, &plan)
@@ -109,28 +109,29 @@ func (p *Game) applyRuntimeConfig(conf Config) string {
 	return filepath.Base(projectDir) + " (by spx)"
 }
 
-func (p *Game) applySystemSettings(settings coreproject.SystemSettings) {
+func (p *Game) applySystemSettings(plan *projectPlan) {
+	settings := plan.settings
 	engine.SetLayerSortMode(settings.LayerSortMode)
 	p.pathfindingState.cellSize = settings.PathCellSize
 	p.audioState.Attenuation = settings.AudioAttenuation
 	p.audioState.MaxDistance = settings.AudioMaxDistance
-	p.applyPhysicsSettings(settings)
+	p.applyPhysicsSettings(settings, plan.touchClasses)
 }
 
 func parseCommandLineFlags(conf *Config) {
-	f := flag.CommandLine
-	effects, err := coreproject.ParseCommandLineFlags(f, os.Args[1:], conf)
+	f, err := coreproject.ParseCommandLineFlags(flag.CommandLine, os.Args[1:], conf)
 	if err != nil {
 		engine.Panic(err)
+		return
 	}
 
-	if effects.ShowHelp {
+	if f.ShowHelp {
 		fmt.Fprintf(os.Stderr, "Usage: %v [-v -f -h]\n", os.Args[0])
 		f.PrintDefaults()
 		os.Exit(0)
 	}
 
-	if effects.Verbose {
+	if f.Verbose {
 		SetDebug(DbgFlagAll)
 	}
 }

@@ -87,9 +87,11 @@ func createRuntimeClone(src *SpriteImpl) (added *SpriteImpl) {
 	// Re-running Main re-registers clone events but also replays XGo_Init.
 	// Save top-level user fields first, then restore them without changing
 	// the existing out.Set(in) reference semantics.
-	userState := snapshotSpriteUserFields(out)
-	runMain(outPtr.Main)
-	restoreSpriteUserFields(userState)
+	runCloneMain(outPtr, src.sprite, func() {
+		userState := snapshotSpriteUserFields(out)
+		runMain(outPtr.Main)
+		restoreSpriteUserFields(userState)
+	})
 	return shapes.addClonedShape(src, dest)
 }
 
@@ -123,7 +125,7 @@ func copySprite(out reflect.Value, source Sprite) (*SpriteImpl, Sprite) {
 	for _, field := range layout.initFields {
 		dstField := coreproject.WritableField(out.Field(field.field))
 		srcField := coreproject.WritableField(in.Field(field.field))
-		dstField.Addr().Method(field.method).Call([]reflect.Value{srcField.Addr()})
+		field.init(dstField.Addr(), srcField.Addr())
 	}
 	dest.sprite = outPtr
 	dest.runtimeState.isCostumeDirty = true

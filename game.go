@@ -23,8 +23,6 @@ import (
 	"time"
 
 	spxfs "github.com/goplus/spx/v4/fs"
-	_ "github.com/goplus/spx/v4/fs/asset"
-	_ "github.com/goplus/spx/v4/fs/zip"
 	"github.com/goplus/spx/v4/internal/core/clock"
 	coreproject "github.com/goplus/spx/v4/internal/core/project"
 	"github.com/goplus/spx/v4/internal/core/tilemap"
@@ -42,10 +40,7 @@ const (
 	Gop_sched = "Sched,SchedNow"
 )
 
-var (
-	scheduler           *coroutine.Scheduler
-	spriteInterfaceType = reflect.TypeFor[Sprite]()
-)
+var scheduler *coroutine.Scheduler
 
 var defaultDebugFlags atomic.Uint32
 
@@ -87,6 +82,8 @@ type Game struct {
 	camera *cameraImpl
 
 	spriteTypes      map[string]reflect.Type
+	scriptSprites    []spriteBinding
+	spriteErr        error
 	spritePrototypes map[string]Sprite
 	sounds           map[string]sound
 
@@ -170,13 +167,9 @@ func (p *Game) initGame(sprites []Sprite) *Game {
 	p.bindScriptEvents()
 	p.spritePrototypes = make(map[string]Sprite)
 	p.sounds = make(map[string]sound)
-	p.spriteTypes = make(map[string]reflect.Type)
+	p.spriteErr = p.registerSprites(sprites)
 	p.syncBuffer = engine.NewSpriteSyncBuffer(initialSpriteSyncBufferSize)
 	p.penSyncBuffer = engine.NewPenSyncBuffer(initialPenSyncBufferSize)
-	for _, spr := range sprites {
-		tySpr := reflect.TypeOf(spr).Elem()
-		p.spriteTypes[tySpr.Name()] = tySpr
-	}
 	return p
 }
 

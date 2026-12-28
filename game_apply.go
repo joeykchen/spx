@@ -27,13 +27,11 @@ import (
 )
 
 func (p *Game) applySpriteFields(gamer reflect.Value, plan *projectPlan) {
-	for i := range gamer.NumField() {
-		name, sprite := p.allocSpriteField(gamer, i)
-		if sprite == nil {
-			continue
+	for _, field := range plan.fields {
+		sprite := field.init(gamer)
+		if prepared := plan.sprites[field.name]; prepared.binding != nil {
+			p.loadPreparedSprite(sprite, field.name, gamer, &prepared)
 		}
-		prepared := plan.sprites[name]
-		p.loadPreparedSprite(sprite, name, gamer, &prepared)
 	}
 }
 
@@ -52,17 +50,14 @@ func (p *Game) applySpritePrototype(name string, gamer reflect.Value, plan *proj
 		return sprite
 	}
 	prepared := plan.sprites[name]
-	sprite := reflect.New(prepared.typ).Interface().(Sprite)
+	sprite := prepared.prototype()
 	p.loadPreparedSprite(sprite, name, gamer, &prepared)
 	return sprite
 }
 
 // The plan validates the layout and owner before application allocates live sprites.
 func (p *Game) loadPreparedSprite(sprite Sprite, name string, gamer reflect.Value, prepared *spritePlan) {
-	vSpr := reflect.ValueOf(sprite).Elem()
-	vSpr.SetZero()
-	coreproject.WritableField(vSpr.Field(spriteOwnerField)).Set(gamer.Addr())
-	base := prepared.base(vSpr)
+	base := prepared.bindOwner(sprite, gamer)
 	// Paths in config are already normalized by coreproject.LoadSpriteConfig.
 	config := &prepared.config
 	base.initSpriteCostumes(config, prepared.layout)
@@ -169,36 +164,16 @@ func (p *Game) applyStageEntries(gamer reflect.Value, plan *projectPlan) []Sprit
 	for layer, entry := range plan.stage {
 		switch entry.kind {
 		case "prototype":
-			prototype := p.applySpritePrototype(entry.prototype, gamer, plan)
-			spr := spriteOf(prototype)
-			spr.setLayer(layer + firstSpriteLayer)
-			p.scene.add(spr)
-			sprites = append(sprites, prototype)
-		case "sprite":
-			field := coreproject.WritableField(gamer.Field(entry.sprite.field))
-			sp := stageSpriteValue(field).(Sprite)
+			sp := p.applySpritePrototype(entry.prototype, gamer, plan)
 			dest := spriteOf(sp)
-			applySpriteOverrides(dest, entry.sprite.properties[0])
+			dest.setLayer(layer + firstSpriteLayer)
 			p.scene.add(dest)
 			sprites = append(sprites, sp)
+		case "sprite":
+			sp := p.applySpriteObject(gamer, entry.sprite, layer+firstSpriteLayer)
+			sprites = append(sprites, sp)
 		case "sprites":
-			field := coreproject.WritableField(gamer.Field(entry.sprite.field))
-			items := reflect.MakeSlice(field.Type(), len(entry.sprite.properties), len(entry.sprite.properties))
-			var prototype Sprite
-			if len(entry.sprite.properties) != 0 {
-				prototype = p.applySpritePrototype(entry.prototype, gamer, plan)
-			}
-			for i, properties := range entry.sprite.properties {
-				item := items.Index(i)
-				if item.Kind() == reflect.Pointer {
-					item.Set(reflect.New(entry.sprite.typ))
-					item = item.Elem()
-				}
-				dest, sp := instantiateStageSprite(item, prototype, properties)
-				p.scene.add(dest)
-				sprites = append(sprites, sp)
-			}
-			field.Set(items)
+			sprites = p.applySpriteGroup(gamer, entry.sprite, plan, sprites)
 		case "stageMonitor", "monitor":
 			monitor, err := newMonitor(gamer, entry.monitor)
 			if err != nil {
@@ -213,4 +188,30 @@ func (p *Game) applyStageEntries(gamer reflect.Value, plan *projectPlan) []Sprit
 	// Expanded groups keep contiguous layers above the pen canvas.
 	p.scene.updateRenderLayers()
 	return sprites
+}
+
+func (p *Game) applySpriteObject(root reflect.Value, s stageSprite, layer int) Sprite {
+	sp, ok := s.object(root)
+	base := spriteOf(sp)
+	if !ok || !p.isLiveStageSprite(base) {
+		panic("spx: validated sprite field changed before application")
+	}
+	applySpriteOverrides(base, s.properties[0])
+	if s.seedLayer {
+		base.setLayer(layer)
+	}
+	p.scene.add(base)
+	return sp
+}
+
+func (p *Game) applySpriteGroup(root reflect.Value, s stageSprite, plan *projectPlan, dst []Sprite) []Sprite {
+	var prototype Sprite
+	if len(s.properties) != 0 {
+		prototype = p.applySpritePrototype(s.name, root, plan)
+	}
+	return s.appendGroup(root, dst, func(item reflect.Value, props spriteOverrides) Sprite {
+		dest, sp := instantiateStageSprite(item, prototype, props)
+		p.scene.add(dest)
+		return sp
+	})
 }

@@ -23,6 +23,11 @@ import (
 )
 
 const (
+	// InterpreterTags selects static host bindings and script-only sprite
+	// cloning for Web previews and published players.
+	// SPX does not enable recursive memoization when compiling projects.
+	InterpreterTags = "ixgo2_noreflect,ixgo2_nomemo,spx_interpreter"
+
 	Normal      = "normal"
 	Minigame    = "minigame"
 	Miniprogram = "miniprogram"

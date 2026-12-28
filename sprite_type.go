@@ -42,8 +42,8 @@ type spriteTypeInfo struct {
 }
 
 type spriteInitField struct {
-	field  int
-	method int
+	field int
+	init  func(dst, src reflect.Value)
 }
 
 var (
@@ -97,29 +97,10 @@ func inspectSpriteType(typ reflect.Type) (*spriteTypeInfo, error) {
 			if layout.baseField == -1 {
 				layout.baseField = i
 			}
+			layout.initFields = append(layout.initFields, spriteInitField{field: i, init: initSpriteBase})
 		} else {
 			layout.userFields = append(layout.userFields, i)
-		}
-		ptrType := reflect.PointerTo(field.Type)
-		if method, ok := ptrType.MethodByName("InitFrom"); ok {
-			// Preserve the existing call contract, including methods accepting
-			// interfaces or variadic arguments, and ignored return values.
-			inputs, variadic := method.Type.NumIn(), method.Type.IsVariadic()
-			acceptsSource := inputs == 2 || (variadic && inputs == 3)
-			if acceptsSource {
-				argument := method.Type.In(1)
-				if variadic && inputs == 2 {
-					argument = argument.Elem()
-				}
-				acceptsSource = ptrType.AssignableTo(argument)
-			}
-			if !acceptsSource {
-				if layout.cloneErr == nil {
-					layout.cloneErr = fmt.Errorf("sprite %s field %s InitFrom must accept one %s argument", typ, field.Name, ptrType)
-				}
-				continue
-			}
-			layout.initFields = append(layout.initFields, spriteInitField{field: i, method: method.Index})
+			layout.inspectInitializer(field, i)
 		}
 	}
 	if layout.baseField < 0 {
@@ -128,6 +109,10 @@ func inspectSpriteType(typ reflect.Type) (*spriteTypeInfo, error) {
 	actual, _ := spriteTypeCache.LoadOrStore(typ, layout)
 	layout = actual.(*spriteTypeInfo)
 	return layout, layout.err
+}
+
+func initSpriteBase(dst, src reflect.Value) {
+	dst.Interface().(*SpriteImpl).InitFrom(src.Interface().(*SpriteImpl))
 }
 
 func inspectCloneType(typ reflect.Type) (*spriteTypeInfo, error) {

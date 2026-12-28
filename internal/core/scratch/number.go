@@ -28,6 +28,22 @@ import (
 // parseNumber parses nonblank JavaScript numeric strings. Blank and invalid
 // text return (0, false), so arithmetic callers can still use the zero value.
 func parseNumber(value string) (float64, bool) {
+	// Short decimal literals occur on every iteration of many Scratch loops.
+	// At most 15 digits fit exactly in a JavaScript number. Keep all other
+	// forms (including signs and whitespace) on the full parser below.
+	if len(value) > 0 && len(value) <= 15 {
+		var n uint64
+		for i := 0; i < len(value); i++ {
+			d := value[i] - '0'
+			if d > 9 {
+				break
+			}
+			n = 10*n + uint64(d)
+			if i == len(value)-1 {
+				return float64(n), true
+			}
+		}
+	}
 	value = trimNumberSpace(value)
 	switch value {
 	case "":

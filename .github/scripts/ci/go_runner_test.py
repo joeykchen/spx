@@ -89,13 +89,12 @@ if len(log_path.read_text(encoding="utf-8").splitlines()) == int(os.environ.get(
         module = "github.com/goplus/spx/v4"
         included = [
             module, f"{module}/fs", f"{module}/testing", f"{module}/tutorials",
-            f"{module}/pkg/ispx/internal/pkgextra", "example.com/other/test",
+            f"{module}/pkg/ispx", f"{module}/pkg/ispx/internal/memfs", "example.com/other/test",
         ]
         excluded = [
             "",
             f"{module}/test", f"{module}/test/project", f"{module}/tutorial",
-            f"{module}/tutorial/01-Hello", f"{module}/pkg/ispx/internal/pkg",
-            f"{module}/pkg/ispx/internal/pkg/github.com/goplus/spx/v4",
+            f"{module}/tutorial/01-Hello",
         ]
         arguments = ("-v", "-coverprofile=coverage.out", "-covermode=atomic", "-run", "Test With Spaces")
         for cover in (False, True):
@@ -159,6 +158,7 @@ if len(log_path.read_text(encoding="utf-8").splitlines()) == int(os.environ.get(
                 "./internal/core/project",
                 "./internal/gdengine/binding/web", "./internal/gdengine/impl",
                 "./internal/engine/wrap", "./internal/engine/coroutine", "./pkg/ispx", "./cmd/ispx",
+                "./pkg/ispx/classes", "./pkg/ispx/compiler", "./pkg/ispx/runtime", "./pkg/ispx/web",
             ],
             "coverage-web-touch.out": ["."],
             "coverage-web-engine.out": ["./internal/engine"],
@@ -211,7 +211,7 @@ if len(log_path.read_text(encoding="utf-8").splitlines()) == int(os.environ.get(
                     self.assertEqual((call["GOOS"], call["GOARCH"]), ("js", "wasm") if web else ("", ""))
                     options = [f"-coverprofile={Path(profile).name}", "-covermode=atomic"]
                     if web:
-                        options.append('-exec="/mock/go root/lib/wasm/go_js_wasm_exec"')
+                        options.append('-exec=bash "/mock/go root/lib/wasm/go_js_wasm_exec"')
                     if suite == "web" and profile == "coverage-web.out":
                         options.append("-timeout=1m")
                     if profile == "coverage-packmode.out":

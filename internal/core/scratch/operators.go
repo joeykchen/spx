@@ -111,10 +111,24 @@ func CompareExact(v1, v2 any) int {
 // Value operands are unwrapped once.
 func Equal(v1, v2 any) bool {
 	v1, v2 = UnwrapValue(v1), UnwrapValue(v2)
+	if b, ok := smallInteger(v2); ok {
+		if a, ok := v1.(int); ok {
+			return a == b
+		}
+		if v1 == "" {
+			return false
+		}
+	}
 	if n1, n2, ok := comparisonNumbers(v1, v2); ok {
 		return nearlyEqual(n1, n2)
 	}
 	return compareText(v1, v2, false) == 0
+}
+
+// Within this conservative range, no different integer is within two ULPs.
+func smallInteger(v any) (int, bool) {
+	n, ok := v.(int)
+	return n, ok && -1<<30 < n && n < 1<<30
 }
 
 func compare(v1, v2 any, exact bool) int {
@@ -135,6 +149,13 @@ func compare(v1, v2 any, exact bool) int {
 }
 
 func compareText(v1, v2 any, exact bool) int {
+	// An out-of-range list read is nil and compares as empty text.
+	if v1 == nil {
+		return -compareEmpty(v2)
+	}
+	if v2 == nil {
+		return compareEmpty(v1)
+	}
 	var a, b string
 	if exact {
 		lower := cases.Lower(language.Und)
@@ -144,6 +165,14 @@ func compareText(v1, v2 any, exact bool) int {
 	}
 	// JavaScript orders strings by UTF-16 code units, including surrogate pairs.
 	return slices.Compare(utf16.Encode([]rune(a)), utf16.Encode([]rune(b)))
+}
+
+func compareEmpty(v any) int {
+	switch v.(type) {
+	case int, float64, bool:
+		return 1
+	}
+	return strings.Compare(ToString(v), "")
 }
 
 // Scratch compares all built-in numeric types as JavaScript numbers.

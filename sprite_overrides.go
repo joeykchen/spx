@@ -127,7 +127,10 @@ func applySpriteOverrides(dest *SpriteImpl, props spriteOverrides) {
 		dest.runtimeState.scale = props.size
 	}
 	if props.has(spriteOverrideCostumeIndex) {
-		dest.setCostumeIndex(props.costumeIndex)
+		// A placement supplies the initial costume that awake restores
+		// when there is no default animation.
+		dest.setInitialCostumeIndex(props.costumeIndex)
+		dest.spriteState.defaultCostumeIndex = dest.costumeIndex
 	}
 	dest.spriteState.cloned = false
 }

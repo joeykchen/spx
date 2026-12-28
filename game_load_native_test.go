@@ -303,6 +303,9 @@ func TestLoadGameFailureBeforeStartingScripts(t *testing.T) {
 }
 
 func TestLoadGameProjectValidationClosesResources(t *testing.T) {
+	// Consecutive loads share the host's flags.
+	setupLoadGameFlags(t, "-quit-after=2")
+	limit := flag.Int("quit-after", 0, "host argument")
 	for _, test := range []struct{ name, project, want string }{
 		{"physics settings", `{"physics":true}`, "autoSetCollisionLayer and physics"},
 		{"layer sort mode", `{"layerSortMode":"vertcial"}`, `unknown layerSortMode "vertcial"`},
@@ -310,7 +313,7 @@ func TestLoadGameProjectValidationClosesResources(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			closeErr := errors.New("close failed")
-			setupLoadGameFlags(t, "-f")
+			*limit = 0
 			previousResMgr := pkgengine.ResMgr
 			resMgr := &loadGameResMgr{}
 			pkgengine.ResMgr = resMgr
@@ -330,7 +333,7 @@ func TestLoadGameProjectValidationClosesResources(t *testing.T) {
 			if resource.closeCalls != 1 {
 				t.Fatalf("resource close calls = %d, want 1", resource.closeCalls)
 			}
-			if fullscreen := flag.CommandLine.Lookup("f"); fullscreen == nil || fullscreen.Value.String() != "true" {
+			if *limit != 2 {
 				t.Fatal("command-line flags were not parsed before project validation")
 			}
 			if resMgr.applyCalls != 0 {
@@ -340,23 +343,61 @@ func TestLoadGameProjectValidationClosesResources(t *testing.T) {
 	}
 }
 
-func TestLoadGameSpriteLoadPanicClosesResources(t *testing.T) {
-	files := gameTestFS{"index.json": `{}`}
-	game := &stagePlanGame{}
-	base := setupGameTestRuntime(t, files, game, nil, false)
-	base.spriteTypes["Dynamic"] = reflect.TypeFor[int]()
-	setupLoadGameFlags(t)
-	resource := &loadGameFS{gameTestFS: files}
+type panicSpriteFS struct {
+	*loadGameFS
+	cause error
+}
 
-	defer func() {
-		if recovered := recover(); recovered == nil {
-			t.Fatal("loadGame did not panic")
-		}
-		if resource.closeCalls != 1 {
-			t.Fatalf("resource close calls = %d, want 1", resource.closeCalls)
-		}
-	}()
-	_ = base.loadGame(resource, base.lifecycle.generation())
+func (f *panicSpriteFS) Open(name string) (io.ReadCloser, error) {
+	if name == "sprites/DirectLoadSprite/index.json" {
+		panic(f.cause)
+	}
+	return f.loadGameFS.Open(name)
+}
+
+type failingLoadSpriteMgr struct {
+	pkgengine.ISpriteMgr
+	failure error
+}
+
+func (m failingLoadSpriteMgr) CreateBareSprite(mathf.Vec2) pkgengine.Object {
+	panic(m.failure)
+}
+
+func TestLoadGameSpriteLoadPanicClosesResources(t *testing.T) {
+	for _, phase := range []string{"read config", "create proxy"} {
+		t.Run(phase, func(t *testing.T) {
+			files := gameTestFS{
+				"index.json":                          "{}",
+				"sprites/DirectLoadSprite/index.json": testSpriteConfig,
+			}
+			base := setupGameTestRuntime(t, files, &directSpriteTestGame{}, []Sprite{&DirectLoadSprite{}}, false)
+			setupLoadGameFlags(t)
+			pkgengine.ResMgr = &loadGameResMgr{}
+			previous := new(loadGameFS)
+			base.fs = previous
+			resource := &loadGameFS{gameTestFS: files}
+			var dir spxfs.Dir = resource
+			failure := errors.New(phase)
+			if phase == "read config" {
+				dir = &panicSpriteFS{resource, failure}
+			} else {
+				pkgengine.SpriteMgr = failingLoadSpriteMgr{pkgengine.SpriteMgr, failure}
+			}
+			defer func() {
+				if got := recover(); got != failure {
+					t.Fatalf("panic = %v, want %v", got, failure)
+				}
+				if base.fs != previous || previous.closeCalls != 0 {
+					t.Fatal("previous filesystem was replaced or closed")
+				}
+				if resource.closeCalls != 1 {
+					t.Fatalf("resource close calls = %d, want 1", resource.closeCalls)
+				}
+			}()
+			_ = base.loadGame(dir, base.lifecycle.generation())
+		})
+	}
 }
 
 func TestLoadGameSpriteFailureClosesResources(t *testing.T) {
@@ -462,7 +503,7 @@ func TestLoadGameStageFailureClosesResources(t *testing.T) {
 
 type preflightLoadGame struct {
 	Game
-	First, Second *preflightLoadSprite
+	First, Second, Cache *preflightLoadSprite
 }
 
 type preflightLoadSprite struct {
@@ -488,10 +529,11 @@ func (fs *singleReadProjectFS) Open(name string) (io.ReadCloser, error) {
 }
 
 func TestLoadGameRejectsLateConfigurationBeforeEngineChanges(t *testing.T) {
-	const valid = `{"costumes":[{"name":"idle","imageWidth":10,"imageHeight":10}]}`
+	const valid = testSpriteConfig
 	for _, test := range []struct{ name, project, second, want string }{
 		{"late sprite", `{}`, `{"costumes":[null]}`, `load sprite "Second"`},
 		{"late stage", `{"zorder":["First",{}]}`, valid, `zorder[1]: invalid stage shape type`},
+		{"unbound field", `{"zorder":["First",{"type":"sprite","target":"Cache","x":10}]}`, valid, `zorder[1]: stage sprite target "Cache" has no sprite value`},
 		{"lazy sprite", `{"zorder":["First","Missing"]}`, valid, `zorder[1]: sprite "Missing" is not defined`},
 		{"legacy tilemap", `{"tilemapPath":"broken.json"}`, valid, `load tilemap`},
 		{"native tilemap", `{"tilemapPath":"empty"}`, valid, `empty/tilemap.json`},
@@ -508,7 +550,7 @@ func TestLoadGameRejectsLateConfigurationBeforeEngineChanges(t *testing.T) {
 			base := setupGameTestRuntime(t, files, game, nil, false)
 			base.spriteTypes = map[string]reflect.Type{"First": reflect.TypeFor[preflightLoadSprite](), "Second": reflect.TypeFor[preflightLoadSprite]()}
 			first, second := &preflightLoadSprite{}, &preflightLoadSprite{}
-			game.First, game.Second = first, second
+			game.First, game.Second, game.Cache = first, second, first
 			fonts := &loadGameResMgr{}
 			pkgengine.ResMgr = fonts
 			mgr := pkgengine.SpriteMgr.(*gameTestSpriteMgr)
@@ -524,7 +566,7 @@ func TestLoadGameRejectsLateConfigurationBeforeEngineChanges(t *testing.T) {
 			if fonts.applyCalls != 0 || mgr.nextID != beforeID {
 				t.Fatalf("preparation changed engine: fonts=%d sprite IDs=%d -> %d", fonts.applyCalls, beforeID, mgr.nextID)
 			}
-			if game.First != first || game.Second != second || len(base.spritePrototypes) != 0 || len(base.getAllShapes()) != 0 {
+			if game.First != first || game.Second != second || game.Cache != first || len(base.spritePrototypes) != 0 || len(base.getAllShapes()) != 0 {
 				t.Fatal("preparation published sprite fields, prototypes, or shapes")
 			}
 			if base.fs != beforeFS || base.activeTilemap != beforeTilemap || resource.closeCalls != 1 {

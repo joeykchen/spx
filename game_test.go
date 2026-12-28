@@ -1134,10 +1134,11 @@ func TestStageGroupValidatesAllItemsBeforeLoading(t *testing.T) {
 func TestStageEntryValidationErrors(t *testing.T) {
 	game := &struct {
 		Sprite   *collisionLayerOrderSprite
+		Foreign  *collisionLayerOrderSprite
 		Number   int
 		BadItems []int
 		Sprites  []*collisionLayerOrderSprite
-	}{}
+	}{Foreign: newCollisionLayerOrderSprite(new(Game), "Foreign", nil)}
 	tests := []struct {
 		name string
 		raw  any
@@ -1165,6 +1166,7 @@ func TestStageEntryValidationErrors(t *testing.T) {
 		{"unknown sprite", coreproject.StageShape{"type": "sprite", "target": "Missing"}, `stage sprite target "Missing" is not defined`},
 		{"non-sprite field", coreproject.StageShape{"type": "sprite", "target": "Number"}, `stage sprite target "Number" is not a sprite field`},
 		{"nil sprite", coreproject.StageShape{"type": "sprite", "target": "Sprite"}, `stage sprite target "Sprite" has no sprite value`},
+		{"other game", coreproject.StageShape{"type": "sprite", "target": "Foreign"}, `stage sprite target "Foreign" has no sprite value`},
 		{"sprite property", coreproject.StageShape{"type": "sprite", "target": "Sprite", "x": "left"}, `stage shape field "x" has type string, want float64`},
 		{"missing items", coreproject.StageShape{"type": "sprites", "target": "Sprites"}, "stage shape items must be an array"},
 		{"null items", coreproject.StageShape{"type": "sprites", "target": "Sprites", "items": nil}, "stage shape items must be an array"},
@@ -1598,7 +1600,7 @@ func TestApplyPhysicsSettingsForwardsCollisionMode(t *testing.T) {
 		game.applyPhysicsSettings(coreproject.SystemSettings{
 			TouchByShape:      byShape,
 			PixelSamplingStep: collision.PixelPrecisionHigh,
-		})
+		}, nil)
 		if game.touchByShape != byShape {
 			t.Fatalf("runtime shape mode = %v, want %v", game.touchByShape, byShape)
 		}
@@ -1639,7 +1641,12 @@ func TestTouchFiltersReuseLayersAndCurrentTargets(t *testing.T) {
 			for i := range count {
 				game.spriteTypes[fmt.Sprintf("Sprite%d", i)] = reflect.TypeFor[collisionLayerOrderSprite]()
 			}
-			game.touchFilters = game.buildTouchFilters()
+			game.touchFilters = buildTouchFilters(game.collectTouchClasses(nil))
+			for i, name := range slices.Sorted(maps.Keys(game.spriteTypes)) {
+				if got, want := game.touchFilters[name].Layer, int64(1)<<(i%touchLayerCount); got != want {
+					t.Fatalf("unstable touch layer for %s = %d, want %d", name, got, want)
+				}
+			}
 			groups := make(map[int64][]string)
 			for name, info := range game.touchFilters {
 				if info.Layer <= 0 || info.Layer > 1<<31 || bits.OnesCount64(uint64(info.Layer)) != 1 {
