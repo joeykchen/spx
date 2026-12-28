@@ -120,6 +120,31 @@ func firstLoopSlice(t *testing.T, body string) (*coroutine.Scheduler, coroutine.
 	return s, th, g.XGoFieldPtr("n").(*int)
 }
 
+func TestStandaloneEntryBudget(t *testing.T) {
+	p := mustCompile(t, map[string][]byte{
+		"main.spx": []byte("var n int\nfor i:=0; i<10000; i++ { n++ }"),
+	})
+	for _, program := range []*ispx.Program{p, reload(t, p)} {
+		game := mustGame(t, program)
+		// Without an engine coroutine there is no owner for another slice.
+		func() {
+			defer func() {
+				if got := recover(); got != ixgo2.ErrBudget {
+					t.Errorf("standalone entry: got %v, want ErrBudget", got)
+				}
+			}()
+			game.MainEntry()
+		}()
+		// A headless tool can explicitly choose a larger finite limit.
+		program.OnInstance = func(i *ixgo2.Instance) { i.SetCallbackYield(ixgo2.DefaultBudget, nil) }
+		game = mustGame(t, program)
+		game.MainEntry()
+		if got := *game.XGoFieldPtr("n").(*int); got != 10000 {
+			t.Fatalf("standalone count = %d", got)
+		}
+	}
+}
+
 func TestRetainedLoopScheduling(t *testing.T) {
 	defer clock.Start()
 	synctest.Test(t, func(t *testing.T) {

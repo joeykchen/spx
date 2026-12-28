@@ -228,6 +228,10 @@ fmt.Println(*game.XGoFieldPtr("score").(*int)) // 42
 
 `p.Instantiate()` 通过[生成的构造器](internal/hostgen/runtime/bindings_gen.go) 返回新的 `*classes.Game`。启动完整游戏用 `p.RunMain()`，短期会话用 `p.RunSession()`。ixgo2 负责检查工厂入口、创建实例、运行初始化和清理失败的回调。[SPX 运行入口](runtime/program.go) 只设置协程预算、异常报告和观察钩子。低层工具仍可用 `compiler.NewHost()` 取得独立的 XGo 宿主，并用 `player.NewProgram(code)` 给编译好的代码应用相同的执行策略。
 
+`Instantiate` 内的同步挂载沿用本次调用的预算和取消信号。返回后直接调用 `MainEntry` 或精灵 `Main` 属于保留回调。默认每 4096 条指令向引擎协程请求下一段预算。在协程外运行长脚本时，预算耗尽会触发 `ixgo2.ErrBudget`。无窗口工具可在实例化前通过 `p.OnInstance = func(i *ixgo2.Instance) { i.SetCallbackYield(ixgo2.DefaultBudget, nil) }` 选用较大的有限预算。需要跨帧执行时使用 `RunMain` 或 `RunSession`。
+
+`XGoFieldPtr` 暴露标量字段的实时地址，具名整数和浮点字段保留底层位宽。监视器和滑块在原生与 Web 解释模式下共享这些地址。生成器只为已声明的框架类型生成 Web 属性读取方法，其中包括 `Camera.Zoom`。
+
 [离线发布器](../../internal/cmd/ispxbuild/compile.go) 用 `ixgo2.Publish(p.Code, host.Publisher())` 生成镜像、镜像清单和最终链接的程序。SPX 另外记录工具版本、扩展和资源摘要。需要完整发布物时使用 `--publish`，播放器用 `host.Open(dir)` 校验配套的 `program.ixb.json` 和资源。脚本运行时无需 Go 工具链。
 
 生成器从 `gox.mod` 和启动入口推导[动态类](classes/classes_gen.go)。SPX 使用默认的类名、字段、克隆和分组四项能力。`classes.Game.Main` 通过 `XGot_Game_Main` 按声明顺序传入原始精灵。[精灵绑定](../../sprite_binding.go) 直接读取 `XGoClassName`，即使多个脚本共用同一个 Go 类型，也能按各自的类名加载资源。项目和精灵通过 [`XGoFieldPtr`](../../internal/core/project/reflect.go) 提供脚本字段的地址。
