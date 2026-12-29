@@ -50,8 +50,19 @@ func Spin() {
 }
 `
 	p := mustCompile(t, map[string][]byte{"main.xgo": []byte(script)})
-	t.Run("fresh", func(t *testing.T) { runScheduled(t, p.Code) })
-	t.Run("relinked", func(t *testing.T) { runScheduled(t, reload(t, p).Code) })
+	check := func(t *testing.T, code *ixgo2.Program) {
+		inTestFrame(t, func(t *testing.T) { runScheduled(t, code) })
+	}
+	t.Run("fresh", func(t *testing.T) { check(t, p.Code) })
+	t.Run("relinked", func(t *testing.T) { check(t, reload(t, p).Code) })
+}
+
+// Keep the scheduler's wall-clock frame deadline independent of machine
+// load when counting VM instructions or loop rounds.
+func inTestFrame(t *testing.T, f func(*testing.T)) {
+	t.Helper()
+	defer clock.Start()
+	synctest.Test(t, f)
 }
 
 func testScheduler(t *testing.T) *coroutine.Scheduler {
@@ -146,8 +157,7 @@ func TestStandaloneEntryBudget(t *testing.T) {
 }
 
 func TestRetainedLoopScheduling(t *testing.T) {
-	defer clock.Start()
-	synctest.Test(t, func(t *testing.T) {
+	inTestFrame(t, func(t *testing.T) {
 		s, _, n := firstLoopSlice(t, `repeat 2, => {
     for i:=0;i<2000;i++ { n++ }
 }
