@@ -34,7 +34,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	var attach func(*Sprite, int)
 	attach = func(s *Sprite, n int) {
 		s.data = dynamic.NewInstance(s, func() {
-			if s.Game != g || s.XGoClassName() != "Ball" {
+			if s.Owner() != g || s.XGoClassName() != "Ball" {
 				t.Fatal("missing class or owner")
 			}
 			n++

@@ -20,7 +20,7 @@ type Game struct {
 // Sprite is a native work class with per-instance script storage.
 type Sprite struct {
 	framework.SpriteImpl
-	Game  *Game
+	owner *Game
 	class string
 	data  dynamic.Instance
 }
@@ -43,7 +43,10 @@ func (p *Game) Original(name string) *Sprite { return p.originals[name] }
 
 // NewWork creates a native work object for cloning or group membership.
 // It has no script state until attached by the corresponding hook.
-func (p *Game) NewWork(class string) *Sprite { return &Sprite{Game: p, class: class} }
+func (p *Game) NewWork(class string) *Sprite { return &Sprite{owner: p, class: class} }
+
+// Owner returns the project that created this work object.
+func (w *Sprite) Owner() *Game { return w.owner }
 
 // Main enters the native framework.
 func (p *Game) Main()      { framework.XGot_Game_Main(p, p.order...) }
@@ -51,7 +54,7 @@ func (p *Game) MainEntry() { dynamic.Run(p.data) }
 func (w *Sprite) Main()    { dynamic.Run(w.data) }
 
 func (p *Game) accepts(w *Sprite, class string) bool {
-	if p == nil || w == nil || w.Game != p || w.class != class {
+	if p == nil || w == nil || w.owner != p || w.class != class {
 		return false
 	}
 	original := p.originals[class]
@@ -61,7 +64,7 @@ func (p *Game) accepts(w *Sprite, class string) bool {
 func (w *Sprite) XGoClassName() string { return w.class }
 func (w *Sprite) XGoCloneMain(source framework.Sprite) {
 	src, _ := source.(*Sprite)
-	if src == nil || src == w || !src.Game.accepts(w, src.class) || src.Game.groups.Contains(w) {
+	if src == nil || src == w || !src.owner.accepts(w, src.class) || src.owner.groups.Contains(w) {
 		panic("dynamic: invalid clone parent or target")
 	}
 	w.data = nil

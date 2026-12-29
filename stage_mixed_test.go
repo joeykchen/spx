@@ -290,6 +290,25 @@ func TestNativeStageRejectsConflictingRegistration(t *testing.T) {
 	}
 }
 
+func TestMountedSpriteKeepsOwner(t *testing.T) {
+	files := gameTestFS{"sprites/Data/index.json": testSpriteConfig}
+	first, second := new(mixedStageGame), new(mixedStageGame)
+	sprite := &scriptStageSprite{mixedStageGame: first, class: "Data"}
+	for _, g := range []*mixedStageGame{second, first} {
+		g.spriteErr = g.registerSprites([]Sprite{sprite})
+		_, err := g.prepareProject(files, &coreproject.ProjectConfig{}, reflect.ValueOf(g).Elem())
+		if g == first && err != nil {
+			t.Fatal(err)
+		}
+		if g == second && (err == nil || !strings.Contains(err.Error(), "Data")) {
+			t.Fatalf("expected to reject the other game's sprite, got %v", err)
+		}
+		if sprite.mixedStageGame != first {
+			t.Fatal("preparation changed sprite ownership")
+		}
+	}
+}
+
 func TestMountedStageShadowsIncompatibleInterface(t *testing.T) {
 	g := new(mixedStageGame)
 	s := &scriptStageSprite{class: "InterfaceBall"}

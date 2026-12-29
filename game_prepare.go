@@ -104,6 +104,14 @@ func (p *Game) prepareProject(fs spxfs.Dir, proj *coreproject.ProjectConfig, gam
 			if err != nil {
 				return plan, fmt.Errorf("load sprite %q: %w", field.name, err)
 			}
+			// prepareSprite checked the slot and its type. An unbound
+			// original may join this game, but a live one cannot move.
+			if field.mounted != nil {
+				owner := reflect.ValueOf(field.mounted).Elem().Field(spriteOwnerField)
+				if !owner.IsZero() && !owner.Equal(gamer.Addr().Convert(owner.Type())) {
+					return plan, fmt.Errorf("sprite %q belongs to another game", field.name)
+				}
+			}
 			prepared.binding = &plan.fields[i]
 			plan.sprites[field.name] = prepared
 		}

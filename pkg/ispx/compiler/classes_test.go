@@ -313,16 +313,22 @@ func TestCloneAcrossGames(t *testing.T) {
 		b.MainEntry()
 		score := func(g *classes.Game) int { return *g.XGoFieldPtr("score").(*int) }
 		child := b.NewWork("Coin")
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Fatal("accepted a parent from another game")
-				}
+		original := a.Original("Coin")
+		// Match copySprite's initial shallow copy before engine setup.
+		copied := new(classes.Sprite)
+		reflect.ValueOf(copied).Elem().Set(reflect.ValueOf(original).Elem())
+		for _, parent := range []*classes.Sprite{original, copied} {
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Fatal("accepted a parent from another game")
+					}
+				}()
+				child.XGoCloneMain(parent)
 			}()
-			child.XGoCloneMain(a.Original("Coin"))
-		}()
-		if score(a) != 40 || score(b) != 40 || child.IXGoScriptObject() != nil {
-			t.Fatal("failed clone changed game state")
+			if parent.Owner() != a || child.Owner() != b || score(a) != 40 || score(b) != 40 || child.IXGoScriptObject() != nil {
+				t.Fatal("failed clone changed game state")
+			}
 		}
 		child.XGoCloneMain(b.Original("Coin"))
 		if score(a) != 40 || score(b) != 42 {
