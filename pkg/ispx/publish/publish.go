@@ -15,6 +15,9 @@ import (
 // Outputs names an image and its optional sidecar and execution plan.
 type Outputs = xgo.Outputs
 
+// Share the immutable base host and decoded API across publications.
+var source = hostgen.NewBuilder()
+
 // Write publishes the linked program and any requested release metadata.
 // Only the publisher needs the source compiler.
 func Write(dir fs.FS, host ispx.ReleaseHost, out Outputs, opts ...xgo.Option) (string, error) {
@@ -25,5 +28,5 @@ func Write(dir fs.FS, host ispx.ReleaseHost, out Outputs, opts ...xgo.Option) (s
 		tools["spx"], tools["engine"] = meta.SPXVersion, meta.Runtime.Version
 		out.Tools = tools
 	}
-	return xgo.Write(hostgen.NewBuilderFor(ispx.NewProgram), dir, host, out, opts...)
+	return xgo.Write(source, dir, host, out, opts...)
 }

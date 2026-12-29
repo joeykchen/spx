@@ -8,79 +8,90 @@ import (
 	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
-// Instance is the script side of a project or work class.
-type Instance = dynamic.Instance
-
 // Game owns the original work classes in declaration order.
 type Game struct {
 	framework.Game
-	Sprites map[string]*Sprite
-	Data    Instance
-	order   []framework.Sprite
-	groups  dynamic.Groups[Sprite]
+	originals map[string]*Sprite
+	data      dynamic.Instance
+	order     []framework.Sprite
+	groups    dynamic.Groups[Sprite]
 }
 
 // Sprite is a native work class with per-instance script storage.
 type Sprite struct {
 	framework.SpriteImpl
 	Game  *Game
-	Class string
-	Data  Instance
+	class string
+	data  dynamic.Instance
 }
 
 // New creates the original work classes in declaration order.
 func New(names ...string) *Game {
-	p := &Game{Sprites: make(map[string]*Sprite, len(names)), order: make([]framework.Sprite, len(names))}
+	p := &Game{originals: make(map[string]*Sprite, len(names)), order: make([]framework.Sprite, len(names))}
 	for i, name := range names {
-		if name == "" || p.Sprites[name] != nil {
+		if name == "" || p.originals[name] != nil {
 			panic("empty or duplicate class: " + name)
 		}
-		w := &Sprite{Game: p, Class: name}
-		p.Sprites[name], p.order[i] = w, w
+		w := p.NewWork(name)
+		p.originals[name], p.order[i] = w, w
 	}
 	return p
 }
 
+// Original returns the original work class, or nil for an unknown name.
+func (p *Game) Original(name string) *Sprite { return p.originals[name] }
+
+// NewWork creates a native work object for cloning or group membership.
+// It has no script state until attached by the corresponding hook.
+func (p *Game) NewWork(class string) *Sprite { return &Sprite{Game: p, class: class} }
+
 // Main enters the native framework.
 func (p *Game) Main()                  { framework.XGot_Game_Main(p, p.order...) }
-func (p *Game) MainEntry()             { dynamic.Run(p.Data) }
-func (w *Sprite) Main()                { dynamic.Run(w.Data) }
-func (w *Sprite) XGoClassName() string { return w.Class }
+func (p *Game) MainEntry()             { dynamic.Run(p.data) }
+func (w *Sprite) Main()                { dynamic.Run(w.data) }
+func (w *Sprite) XGoClassName() string { return w.class }
 func (w *Sprite) XGoCloneMain(source framework.Sprite) {
-	w.Data = nil
-	if parent := source.(*Sprite).Data; parent != nil && parent.Fork(w) {
+	w.data = nil
+	if parent := source.(*Sprite).data; parent != nil && parent.Fork(w) {
 		w.Main()
 	}
 }
 
 func (p *Game) XGoFieldPtr(name string) any {
-	if w := p.Sprites[name]; w != nil {
+	if w := p.originals[name]; w != nil {
 		return w
 	}
-	return dynamic.FieldPtr(p.Data, name)
+	return dynamic.FieldPtr(p.data, name)
 }
-func (w *Sprite) XGoFieldPtr(name string) any { return dynamic.FieldPtr(w.Data, name) }
+func (w *Sprite) XGoFieldPtr(name string) any { return dynamic.FieldPtr(w.data, name) }
 
-func (p *Game) DeclareGroup(name, class string, publish func([]*Sprite)) {
-	p.groups.Declare(p.Sprites, name, class, publish)
-}
 func (p *Game) Group(name string) []*Sprite      { return p.groups.Items(name) }
 func (p *Game) XGoGroupClass(name string) string { return p.groups.Class(name) }
 func (p *Game) XGoSetGroup(name string, values []framework.Sprite) {
 	dynamic.Replace(&p.groups, name, values, func(w *Sprite, class string) bool {
-		return w.Game == p && w.Class == class && w != p.Sprites[class]
-	}, func(w *Sprite) { w.Data = nil })
+		return w.Game == p && w.class == class && w != p.originals[class]
+	}, func(w *Sprite) { w.data = nil })
 }
 
-// Register attaches the VM instance directly to the native object.
-func Register(owner any, inst Instance) {
-	switch obj := owner.(type) {
-	case *Game:
-		obj.Data = inst
-	case *Sprite:
-		obj.Data = inst
-	default:
-		panic("dynamic: invalid native class")
+// Model connects the native project and its work classes to the script.
+func Model() dynamic.ClassModel {
+	return dynamic.ClassModel{
+		New:    func(names ...string) any { return New(names...) },
+		Lookup: func(owner any, name string) any { return owner.(*Game).Original(name) },
+		Register: func(owner any, inst dynamic.Instance) {
+			switch obj := owner.(type) {
+			case *Game:
+				obj.data = inst
+			case *Sprite:
+				obj.data = inst
+			default:
+				panic("dynamic: invalid native class")
+			}
+		},
+		Group: func(owner any, field, class string, publish func(int, func(int) any)) {
+			p := owner.(*Game)
+			p.groups.Declare(p.originals, field, class, dynamic.Publisher[Sprite](publish))
+		},
 	}
 }
 
@@ -89,7 +100,7 @@ func (p *Game) IXGoScriptObject() any {
 	if p == nil {
 		return nil
 	}
-	return dynamic.Self(p.Data)
+	return dynamic.Self(p.data)
 }
 
 // IXGoScriptObject returns the attached script object for callback arguments.
@@ -97,16 +108,5 @@ func (w *Sprite) IXGoScriptObject() any {
 	if w == nil {
 		return nil
 	}
-	return dynamic.Self(w.Data)
-}
-
-// Peer returns the exact script instance, including for same-name clones.
-func Peer(v any) any {
-	w, _ := v.(*Sprite)
-	return w.IXGoScriptObject()
-}
-
-func Lookup(owner any, name string) any { return owner.(*Game).Sprites[name] }
-func BindGroup(owner any, field, class string, publish func(int, func(int) any)) {
-	owner.(*Game).DeclareGroup(field, class, dynamic.Publisher[Sprite](publish))
+	return dynamic.Self(w.data)
 }

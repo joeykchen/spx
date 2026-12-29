@@ -30,7 +30,7 @@ func BenchmarkClassStorage(b *testing.B) {
 			return g
 		}
 		game := mount()
-		ball := game.Sprites["Ball"]
+		ball := game.Original("Ball")
 		last := fmt.Sprintf("field%d", n-1)
 		ptr := ball.XGoFieldPtr(last)
 		if ptr == nil {
@@ -45,7 +45,7 @@ func BenchmarkClassStorage(b *testing.B) {
 		b.Run(fmt.Sprintf("clone/%d", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				child := &classes.Sprite{Game: game, Class: ball.Class}
+				child := game.NewWork(ball.XGoClassName())
 				child.XGoCloneMain(ball)
 				if *child.XGoFieldPtr("field0").(*int) != 1 {
 					b.Fatal("shared field state")

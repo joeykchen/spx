@@ -16,7 +16,7 @@ func TestPlayerHidesHostMethods(t *testing.T) {
 		names  []string
 	}{
 		{g, []string{"IXGoScriptObject", "iXGoScriptObject"}},
-		{g.Sprites["Pen"], []string{"IXGoScriptObject", "iXGoScriptObject", "XGoClassName", "xGoClassName"}},
+		{g.Original("Pen"), []string{"IXGoScriptObject", "iXGoScriptObject", "XGoClassName", "xGoClassName"}},
 	} {
 		v := reflect.ValueOf(tc.target).Elem()
 		for _, name := range tc.names {

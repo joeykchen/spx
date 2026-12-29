@@ -190,7 +190,7 @@ class -embed *.unit SpriteImpl
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mustGame(t, p).Sprites["Part"] == nil {
+	if mustGame(t, p).Original("Part") == nil {
 		t.Fatal("Open ignored work extension installed by host")
 	}
 	delete(files, "Part.unit")
@@ -259,7 +259,7 @@ func TestGameEntryIsolation(t *testing.T) {
 		b[spxPath+".XgoLaunch"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
 			g = f.Any(0).(*classes.Game)
 			g.MainEntry()
-			g.Sprites["Part"].Main()
+			g.Original("Part").Main()
 			starts = append(starts, *g.XGoFieldPtr("total").(*int))
 		})
 	}))
@@ -272,7 +272,7 @@ func TestGameEntryIsolation(t *testing.T) {
 		t.Fatal(starts)
 	}
 	// Native main returns before the engine delivers its events.
-	g.Sprites["Part"].Main()
+	g.Original("Part").Main()
 	if total := *g.XGoFieldPtr("total").(*int); total != 4 {
 		t.Fatalf("sprite after RunMain: total = %d", total)
 	}
@@ -297,7 +297,7 @@ func TestProjectExtension(t *testing.T) {
 	p := mustCompile(t, files, ext)
 	g := mustGame(t, p)
 	g.MainEntry()
-	g.Sprites["Ball"].Main()
+	g.Original("Ball").Main()
 	if got := *g.XGoFieldPtr("result").(*int); got != 42 {
 		t.Fatal(got)
 	}

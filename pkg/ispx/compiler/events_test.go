@@ -93,12 +93,17 @@ func Read() int { return got }
 	a.key(a.keys[1])
 	a.msg("abc", 7)
 	// The two instances have the same type and name. Only their identity differs.
+	peer := func(value any) *classes.Sprite {
+		s := new(classes.Sprite)
+		classes.Model().Register(s, dynamic.NewInstance(value, nil, nil))
+		return s
+	}
 	for _, tc := range []struct {
 		peer spx.Sprite
 		want int
 	}{
-		{&classes.Sprite{Data: dynamic.NewInstance(peers[1], nil, nil)}, -2},
-		{&classes.Sprite{Data: dynamic.NewInstance(peers[0], nil, nil)}, 13},
+		{peer(peers[1]), -2},
+		{peer(peers[0]), 13},
 		{nil, -1},
 		{(*classes.Sprite)(nil), -1},
 		{new(classes.Sprite), -1},
@@ -185,8 +190,8 @@ clone NewValue(3)
 	})
 	g := mustGame(t, q)
 	g.MainEntry()
-	g.Sprites["Cat"].Main()
-	if actor != g.Sprites["Cat"] {
+	g.Original("Cat").Main()
+	if actor != g.Original("Cat") {
 		t.Fatalf("actor entered host as %T", actor)
 	}
 	for _, deliver := range pending {
@@ -405,7 +410,7 @@ func Peer() any {return stage.payload.(interface{XgoNative()any}).XgoNative()}
 `)
 	sink := new(eventProbe)
 	g.call(t, "Attach", ixgo2.Any(sink))
-	g.Sprites["Watcher"].Main()
+	g.Original("Watcher").Main()
 	label := g.XGoFieldPtr("label").(*string)
 	payload := g.XGoFieldPtr("payload").(*any)
 	total := g.XGoFieldPtr("total").(*int)
@@ -427,9 +432,9 @@ func Peer() any {return stage.payload.(interface{XgoNative()any}).XgoNative()}
 	sink.timer()
 	sink.swipe()
 	sink.filtered()
-	ball := g.Sprites["Ball"]
+	ball := g.Original("Ball")
 	sink.touch(ball)
-	clone := &classes.Sprite{Game: g.Game, Class: ball.Class}
+	clone := g.NewWork(ball.XGoClassName())
 	clone.XGoCloneMain(ball)
 	sink.touch(clone)
 	if *total != 31 || g.call(t, "Peer").Interface() != clone {
@@ -467,7 +472,7 @@ func Register(n int) int {stage.bind(n); return stage.step(n)}
 `)
 	p := new(eventProbe)
 	s.call(t, "Attach", ixgo2.Any(p))
-	s.Sprites["Marker"].Main()
+	s.Original("Marker").Main()
 	args := []ixgo2.Value{ixgo2.Int(4)}
 	if got := s.call(t, "Register", args...).Int(); got != 5 {
 		t.Fatal(got)

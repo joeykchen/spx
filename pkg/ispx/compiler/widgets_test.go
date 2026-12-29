@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"github.com/joeykchen/ixgo2/xgo/dynamic"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -11,14 +10,16 @@ import (
 	"github.com/goplus/spx/v4/internal/engine/coroutine"
 	"github.com/goplus/spx/v4/pkg/ispx/classes"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
 // Register fields for an original or a clone. The engine resolves addresses
 // while binding monitors, then reads the pointed-to storage directly.
 func BenchmarkActorFields(b *testing.B) {
+	register := classes.Model().Register
 	for _, n := range []int{1, 4, 8, 32} {
 		g := classes.New("Ball")
-		s := g.Sprites["Ball"]
+		s := g.Original("Ball")
 		pairs := make([]any, 0, n*2)
 		for i := range n {
 			pairs = append(pairs, "value"+strconv.Itoa(i), new(int))
@@ -27,10 +28,10 @@ func BenchmarkActorFields(b *testing.B) {
 		b.Run("register/"+name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				classes.Register(s, dynamic.NewInstance(s, nil, nil, pairs...))
+				register(s, dynamic.NewInstance(s, nil, nil, pairs...))
 			}
 		})
-		classes.Register(s, dynamic.NewInstance(s, nil, nil, pairs...))
+		register(s, dynamic.NewInstance(s, nil, nil, pairs...))
 		b.Run("lookup/"+name, func(b *testing.B) {
 			b.ReportAllocs()
 			i := 0
@@ -105,13 +106,14 @@ func bindMonitorStage(t *testing.T, files map[string][]byte) monitorStage {
 
 func TestMonitorBeforeAttachment(t *testing.T) {
 	g := classes.New("Ball")
-	ball := g.Sprites["Ball"]
+	ball := g.Original("Ball")
 	if g.XGoFieldPtr("score") != nil || ball.XGoFieldPtr("score") != nil {
 		t.Fatal("unbound monitor returned a pointer")
 	}
 	gameScore, ballScore := 1, 2
-	classes.Register(g, dynamic.NewInstance(nil, nil, nil, "score", &gameScore))
-	classes.Register(ball, dynamic.NewInstance(nil, nil, nil, "score", &ballScore))
+	register := classes.Model().Register
+	register(g, dynamic.NewInstance(nil, nil, nil, "score", &gameScore))
+	register(ball, dynamic.NewInstance(nil, nil, nil, "score", &ballScore))
 	if g.XGoFieldPtr("score") != &gameScore || ball.XGoFieldPtr("score") != &ballScore {
 		t.Fatal("monitor missed late attachment")
 	}
@@ -209,7 +211,7 @@ func TestGroupCloneMonitors(t *testing.T) {
 		"main.spx": []byte("var Row []*Cell\n"),
 		"Cell.spx": []byte("var (\nlevel int = 2\nvalues List = NewList(1)\n)\nvalues.Append(level)\n"),
 	}, "")
-	item := &classes.Sprite{Game: s.Game, Class: "Cell"}
+	item := s.NewWork("Cell")
 	s.XGoSetGroup("Row", []spx.Sprite{item})
 	item.Main()
 	level := item.XGoFieldPtr("level").(*int)
@@ -218,7 +220,7 @@ func TestGroupCloneMonitors(t *testing.T) {
 		t.Fatal("group item was not initialized")
 	}
 	*level = 9
-	clone := &classes.Sprite{Game: s.Game, Class: "Cell"}
+	clone := s.NewWork("Cell")
 	clone.XGoCloneMain(item)
 	v := clone.XGoFieldPtr("level").(*int)
 	other := clone.XGoFieldPtr("values").(*spx.List)

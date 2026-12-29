@@ -70,7 +70,7 @@ func TestGeneratedMethods(t *testing.T) {
 		}
 	}
 	g := classes.New("Cat", "Dog")
-	cat, dog := g.Sprites["Cat"], g.Sprites["Dog"]
+	cat, dog := g.Original("Cat"), g.Original("Dog")
 	// Inspect calls that need a running engine at the host boundary.
 	// Retain the generated signatures and the real engine-free methods.
 	calls := make(map[string]int)
@@ -258,7 +258,7 @@ func TestGeneratedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.MainEntry()
-	ball := g.Sprites["Ball"]
+	ball := g.Original("Ball")
 	ball.Main()
 	if got := g.XGoFieldPtr("items").(*spx.List).Len(); got != 3 {
 		t.Fatal(got)
@@ -327,7 +327,7 @@ func Query() int {
 }`, hostgen.Bindings())
 	i := newScript(b, p)
 	g := classes.New("Ball")
-	if _, err := i.CallOnce("Init", ixgo2.Any(g.Sprites["Ball"])); err != nil {
+	if _, err := i.CallOnce("Init", ixgo2.Any(g.Original("Ball"))); err != nil {
 		b.Fatal(err)
 	}
 	f := bindScript(b, i, entry)

@@ -241,7 +241,7 @@ if err != nil { return err }
 game, err := p.Instantiate()
 if err != nil { return err }
 game.MainEntry()
-game.Sprites["Coin"].Main()
+game.Original("Coin").Main()
 fmt.Println(*game.XGoFieldPtr("score").(*int)) // 42
 ```
 
@@ -294,7 +294,7 @@ ixgo2 检查回调、转发方法和句柄读取。若退出前没有副作用�
 生成路径都相对 `pkg/ispx` 解析。
 
 - `-o internal/hostgen -runtime` 生成[源码宿主](internal/hostgen/bindings_gen.go)、`api.zip` 和独立的[运行时绑定](internal/hostgen/runtime/bindings_gen.go)。源码宿主复用运行时适配器，编译器和类型归档只随源码入口引入。
-- `-classpkg classes` 生成[动态类](classes/classes_gen.go)。`classes.Game` 和 `classes.Sprite` 的 `Data` 保存各自的脚本实例，入口、字段查询和克隆都由该实例处理。
+- `-classpkg classes` 生成[动态类](classes/classes_gen.go)。用 `game.Original("Coin")` 取得原始精灵，找不到时返回 `nil`。`game.NewWork("Coin")` 创建属于该游戏的新精灵。调用 `XGoCloneMain` 或 `XGoSetGroup` 后，精灵才获得独立的脚本状态。
 
 [Sprite 接口](../../sprite.go) 规定精灵的公共方法。旧脚本仍可通过 `SpriteImpl` 调用 [`move` 重载](../../sprite_transform.go)。[Scratch 兼容层](../scratchcompat/costume.go) 通过类型断言查找可选的 `ResolveCostumeNumber`。生成器只在具体类型上绑定这些方法。
 

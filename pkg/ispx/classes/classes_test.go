@@ -21,26 +21,26 @@ var (
 
 func TestInstanceLifecycle(t *testing.T) {
 	g := New("Ball", "Pen")
-	original := g.Sprites["Ball"]
-	if len(g.order) != 2 || g.order[0] != original || g.order[1] != g.Sprites["Pen"] {
+	original := g.Original("Ball")
+	if len(g.order) != 2 || g.order[0] != original || g.order[1] != g.Original("Pen") {
 		t.Fatal("class registration order changed")
 	}
 	entries := 0
-	g.Data = dynamic.NewInstance(g, func() { entries++ }, nil, "Ball", &entries)
+	g.data = dynamic.NewInstance(g, func() { entries++ }, nil, "Ball", &entries)
 	g.MainEntry()
 	if entries != 1 || g.XGoFieldPtr("Ball") != original {
 		t.Fatal("missing entry or sprite shadowed by a variable")
 	}
 	var attach func(*Sprite, int)
 	attach = func(s *Sprite, n int) {
-		s.Data = dynamic.NewInstance(s, func() {
+		s.data = dynamic.NewInstance(s, func() {
 			if s.Game != g || s.XGoClassName() != "Ball" {
 				t.Fatal("missing class or owner")
 			}
 			n++
 		}, func(next any) {
 			child := next.(*Sprite)
-			if child.Data != nil || child == s {
+			if child.data != nil || child == s {
 				t.Fatal("clone inherited source data")
 			}
 			attach(child, n)
@@ -48,9 +48,11 @@ func TestInstanceLifecycle(t *testing.T) {
 	}
 	attach(original, 6)
 	original.Main()
-	first := &Sprite{Game: g, Class: original.Class, Data: original.Data}
+	first := g.NewWork(original.XGoClassName())
+	first.data = original.data
 	first.XGoCloneMain(original)
-	second := &Sprite{Game: g, Class: first.Class, Data: first.Data}
+	second := g.NewWork(first.XGoClassName())
+	second.data = first.data
 	second.XGoCloneMain(first)
 	for i, s := range []*Sprite{original, first, second} {
 		if s.IXGoScriptObject() != s || *s.XGoFieldPtr("n").(*int) != 7+i {
@@ -60,38 +62,40 @@ func TestInstanceLifecycle(t *testing.T) {
 }
 
 func TestInstanceReplacement(t *testing.T) {
+	register := Model().Register
 	g := New("Ball")
-	s := g.Sprites["Ball"]
+	s := g.Original("Ball")
 	unexpected := func() { t.Fatal("invoked replaced instance") }
 	n := 0
 	original := dynamic.NewInstance(s, unexpected, func(any) { unexpected() }, "n", &n)
-	Register(g, original)
-	Register(s, original)
-	Register(g, dynamic.NewInstance(g, func() { n++ }, nil))
-	Register(s, dynamic.NewInstance(s, func() { n++ }, func(target any) {
-		Register(target, dynamic.NewInstance(target, func() { n++ }, nil))
+	register(g, original)
+	register(s, original)
+	register(g, dynamic.NewInstance(g, func() { n++ }, nil))
+	register(s, dynamic.NewInstance(s, func() { n++ }, func(target any) {
+		register(target, dynamic.NewInstance(target, func() { n++ }, nil))
 	}))
 	g.MainEntry()
 	s.Main()
-	child := &Sprite{Game: g, Data: original}
+	child := g.NewWork("Ball")
+	child.data = original
 	child.XGoCloneMain(s)
 	if n != 3 || child.IXGoScriptObject() != child || g.XGoFieldPtr("n") != nil || s.XGoFieldPtr("n") != nil {
 		t.Fatal("replacement must cover entry, clone, identity and fields")
 	}
-	Register(s, original)
+	register(s, original)
 	if s.XGoFieldPtr("n") != &n {
 		t.Fatal("replacement changed the original field storage")
 	}
-	Register(s, dynamic.NewInstance(s, unexpected, nil))
+	register(s, dynamic.NewInstance(s, unexpected, nil))
 	child.XGoCloneMain(s)
-	if child.Data != nil {
+	if child.data != nil {
 		t.Fatal("unsupported clone reused data")
 	}
-	Register(s, nil)
+	register(s, nil)
 	s.Main()
-	child.Data = original
+	child.data = original
 	child.XGoCloneMain(s)
-	if child.Data != nil || s.IXGoScriptObject() != nil || s.XGoFieldPtr("n") != nil {
+	if child.data != nil || s.IXGoScriptObject() != nil || s.XGoFieldPtr("n") != nil {
 		t.Fatal("detached source leaked into clone")
 	}
 }
@@ -104,7 +108,7 @@ func TestInstanceFields(t *testing.T) {
 		for i := 4; i < n; i++ {
 			fields = append(fields, strconv.Itoa(i), new(int))
 		}
-		g.Data = dynamic.NewInstance(nil, nil, nil, fields...)
+		g.data = dynamic.NewInstance(nil, nil, nil, fields...)
 		clear(fields)
 		if g.XGoFieldPtr("n") != &last || g.XGoFieldPtr("missing") != nil || g.XGoFieldPtr("invalid") != nil {
 			t.Fatalf("invalid address table for %d fields", n)
@@ -118,12 +122,12 @@ func TestMonitorBindingsStayLive(t *testing.T) {
 	var x int
 	var value spx.Value
 	var list spx.List
-	Register(g, dynamic.NewInstance(g, nil, nil, "fps", &fps, "items", &list, "value", &value, "bad", 0))
-	pen := g.Sprites["pen"]
-	Register(pen, dynamic.NewInstance(pen, nil, nil, "x", &x))
+	g.data = dynamic.NewInstance(g, nil, nil, "fps", &fps, "items", &list, "value", &value, "bad", 0)
+	pen := g.Original("pen")
+	pen.data = dynamic.NewInstance(pen, nil, nil, "x", &x)
 	game := reflect.ValueOf(g).Elem()
 	target := coreproject.FindFieldPtr(game, "pen", 0)
-	if target != g.Sprites["pen"] {
+	if target != g.Original("pen") {
 		t.Fatal("wrong monitor target")
 	}
 	sprite := reflect.ValueOf(target).Elem()
@@ -162,7 +166,7 @@ func TestMonitorDoesNotWaitForFrames(t *testing.T) {
 	}
 	// The restriction applies to methods only. Explicit variables still win.
 	value := 17
-	Register(g, dynamic.NewInstance(g, nil, nil, "waitNextFrame", &value))
+	g.data = dynamic.NewInstance(g, nil, nil, "waitNextFrame", &value)
 	if read := coreproject.ResolveMemberValueEval(v, "waitNextFrame", 1); read == nil || read() != value {
 		t.Fatal("monitor lost a variable named waitNextFrame")
 	}
@@ -229,9 +233,9 @@ func TestPlayerPropertyBinding(t *testing.T) {
 		t.Fatalf("stale property: %q %v (%d reads)", text, raw, p.reads)
 	}
 	g := New("pen")
-	pen := g.Sprites["pen"]
+	pen := g.Original("pen")
 	x := 42
-	Register(pen, dynamic.NewInstance(pen, nil, nil, "xpos", &x))
+	pen.data = dynamic.NewInstance(pen, nil, nil, "xpos", &x)
 	if read := coreproject.ResolveMemberValueEval(reflect.ValueOf(pen).Elem(), "xpos", 2); read == nil || read() != x {
 		t.Fatal("getter shadowed a script field")
 	}

@@ -107,7 +107,7 @@ func TestOpenGame(t *testing.T) {
 			t.Fatal(err)
 		}
 		game.MainEntry()
-		game.Sprites["Part"].Main()
+		game.Original("Part").Main()
 		if got := *game.XGoFieldPtr("n").(*int); got != 42 {
 			t.Fatal(got)
 		}

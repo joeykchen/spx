@@ -97,9 +97,10 @@ func Size() int{if stage.Row==nil{return -1};return len(stage.Row)}
 	if got := g.XGoGroupClass("Row"); got != "Fruit" {
 		t.Fatalf("group class %q", got)
 	}
-	a, b := &classes.Sprite{Game: g.Game, Class: "Fruit"}, &classes.Sprite{Game: g.Game, Class: "Fruit"}
+	a, b := g.NewWork("Fruit"), g.NewWork("Fruit")
 	g.XGoSetGroup("Row", []spx.Sprite{a, b})
-	if a.Data == nil || b.Data == nil || a.Data == b.Data || a.Data == g.Sprites["Fruit"].Data {
+	first, second := a.IXGoScriptObject(), b.IXGoScriptObject()
+	if first == nil || second == nil || first == second || first == g.Original("Fruit").IXGoScriptObject() {
 		t.Fatal("stage item storage not independent")
 	}
 	for i, want := range []*classes.Sprite{a, b} {
@@ -107,7 +108,6 @@ func Size() int{if stage.Row==nil{return -1};return len(stage.Row)}
 			t.Fatalf("wrong group item at %d", i)
 		}
 	}
-	first := a.Data
 	func() {
 		defer func() {
 			if recover() == nil {
@@ -116,7 +116,7 @@ func Size() int{if stage.Row==nil{return -1};return len(stage.Row)}
 		}()
 		g.XGoSetGroup("Row", []spx.Sprite{a, a})
 	}()
-	if a.Data != first || g.Group("Row")[1] != b || g.call(t, "Item", ixgo2.Int(1)).Interface() != b {
+	if a.IXGoScriptObject() != first || g.Group("Row")[1] != b || g.call(t, "Item", ixgo2.Int(1)).Interface() != b {
 		t.Fatal("invalid group replaced live sprite data")
 	}
 	g.call(t, "Keep")
@@ -133,7 +133,7 @@ func Size() int{if stage.Row==nil{return -1};return len(stage.Row)}
 	}
 	many := make([]spx.Sprite, 256)
 	for i := range many {
-		many[i] = &classes.Sprite{Game: g.Game, Class: "Fruit"}
+		many[i] = g.NewWork("Fruit")
 	}
 	g.XGoSetGroup("Row", many)
 	if g.call(t, "Item", ixgo2.Int(len(many)-1)).Interface() != many[len(many)-1] {
@@ -231,8 +231,8 @@ func Inspect(v any)(bool,string,int){
     return marker.original(),marker.label(),marker.Advance()
 }
 `)
-	original := s.Sprites["Marker"]
-	clone := &classes.Sprite{Game: s.Game, Class: original.Class}
+	original := s.Original("Marker")
+	clone := s.NewWork(original.XGoClassName())
 	clone.XGoCloneMain(original)
 	if s.call(t, "NextMarker").Int() != 1 {
 		t.Fatal("first advance")
@@ -336,7 +336,7 @@ bag.append score
 			if *total != 13 || list.Len() != 3 || list.At(2).Int() != 13 || *v != 11 {
 				t.Fatal(*total, list, *v)
 			}
-			ball := g.Sprites["Ball"]
+			ball := g.Original("Ball")
 			score := ball.XGoFieldPtr("score").(*int)
 			bag := ball.XGoFieldPtr("bag").(*spx.List)
 			ball.Main()
@@ -344,7 +344,7 @@ bag.append score
 				t.Fatal(*score, bag)
 			}
 			*score = 41
-			child := &classes.Sprite{Game: g, Class: "Ball"}
+			child := g.NewWork("Ball")
 			child.XGoCloneMain(ball)
 			cloneBag := child.XGoFieldPtr("bag").(*spx.List)
 			cloneBag.Set(0, 99)
