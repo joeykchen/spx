@@ -32,18 +32,24 @@ import (
 
 	spxfs "github.com/goplus/spx/v4/fs"
 	"github.com/goplus/spx/v4/internal/engine"
+	"github.com/goplus/spx/v4/pkg/ispx"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
-	ispx "github.com/goplus/spx/v4/pkg/ispx/runtime"
+	player "github.com/goplus/spx/v4/pkg/ispx/runtime"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func TestMainCommand(t *testing.T) {
+	const useDesktop = `package main
+import "fmt"
+import "example.org/desktop"
+func main() { fmt.Println("extension answer", desktop.Answer()) }
+`
 	const portableConfig = `{"name":"portable test"}`
 	if mode := os.Getenv("SPX_NATIVE_TEST_MODE"); mode != "" {
 		t.Cleanup(func() { retainProjectRoot(nil) })
 		if mode == "bytecode" {
-			Main(ispx.Open)
+			Main(player.Open)
 			return
 		}
 		if mode == "run twice" {
@@ -56,7 +62,7 @@ func TestMainCommand(t *testing.T) {
 			}
 			return
 		}
-		if mode == "extension" {
+		if mode == "extension" || mode == "paired" {
 			// A rejected setup must leave the next project free to register.
 			rejected := errors.New("extension unavailable")
 			if code, err := Run(os.Environ(), compiler.Open, func(*xgo.Host) error { return rejected }); code != 1 || !errors.Is(err, rejected) {
@@ -69,7 +75,13 @@ func TestMainCommand(t *testing.T) {
 					return ixgo2.Bindings{path + ".Answer": ixgo2.HostFunc[func() int](func(f ixgo2.CallFrame) { f.SetInt(0, 42) })}
 				},
 			}
-			Main(compiler.Open, compiler.WithExtensions(desktop))
+			if mode == "paired" {
+				Main(ispx.Open, compiler.ProjectExtension{
+					Source: desktop, Runtime: ixgo2.ExtensionSpec{PackagePath: path, Bindings: desktop.Bindings},
+				})
+			} else {
+				Main(compiler.Open, compiler.WithExtensions(desktop))
+			}
 			return
 		}
 		Main(compiler.Open)
@@ -131,13 +143,15 @@ func main() { fmt.Println("loaded", os.Getenv("SPX_NATIVE_TEST_MODE")) }
 			wantOutput: "loaded bytecode",
 		},
 		{
-			name: "desktop host extension",
-			mode: "extension",
-			source: `package main
-import "fmt"
-import "example.org/desktop"
-func main() { fmt.Println("extension answer", desktop.Answer()) }
-`,
+			name:       "desktop host extension",
+			mode:       "extension",
+			source:     useDesktop,
+			wantOutput: "extension answer 42",
+		},
+		{
+			name:       "desktop host paired extension",
+			mode:       "paired",
+			source:     useDesktop,
 			wantOutput: "extension answer 42",
 		},
 		{

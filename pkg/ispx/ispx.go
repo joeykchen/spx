@@ -13,8 +13,8 @@ import (
 // Run opens a project, mounts its resources and starts a fresh game or
 // plain XGo program. The SPX resource mount is process-wide. Run projects
 // serially and keep dir open while the engine may still use its resources.
-func Run(dir fs.FS) (int, error) {
-	p, err := Open(dir)
+func Run(dir fs.FS, extensions ...compiler.ProjectExtension) (int, error) {
+	p, err := Open(dir, extensions...)
 	if err != nil {
 		return 2, err
 	}
@@ -25,8 +25,16 @@ func Run(dir fs.FS) (int, error) {
 // Open selects the published project when a manifest or image is present,
 // otherwise it compiles sources. A broken publication never falls back to
 // source. Open runs no script code and does not change the resource mount.
-func Open(dir fs.FS) (*runtime.Program, error) {
-	return runtime.NewReleaseHost().OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
-		return compiler.Open(dir)
+// Pass generated extension pairs to use the same packages in all three modes.
+func Open(dir fs.FS, extensions ...compiler.ProjectExtension) (*runtime.Program, error) {
+	opt, host, err := compiler.ProjectExtensions(extensions...)
+	if err != nil {
+		return nil, err
+	}
+	return host.OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
+		if len(extensions) == 0 {
+			return compiler.Open(dir)
+		}
+		return compiler.Open(dir, opt)
 	})
 }

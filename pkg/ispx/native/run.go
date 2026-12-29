@@ -58,7 +58,8 @@ var traceMethods func(*ispx.Program)
 
 // Main registers the Godot flags, runs the session from the process
 // environment and exits the process on failure or a nonzero script exit.
-// Pass compiler.Open for source projects or runtime.Open for published projects.
+// Pass ispx.Open to accept either a release or source, including generated
+// extension pairs. Use compiler.Open or runtime.Open for a single mode.
 func Main[T any](open func(fs.FS, ...T) (*ispx.Program, error), opts ...T) {
 	// SPX parses Godot's command line again when the game loads.
 	flag.Int("quit-after", 0, "Godot frame limit")

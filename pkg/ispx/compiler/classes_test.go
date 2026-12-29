@@ -302,6 +302,35 @@ score -= 4
 	}
 }
 
+func TestCloneAcrossGames(t *testing.T) {
+	p := mustCompile(t, map[string][]byte{
+		"main.spx": []byte("var score int\nscore = 40"),
+		"Coin.spx": []byte("score += 2"),
+	})
+	for _, program := range []*ispx.Program{p, reload(t, p)} {
+		a, b := mustGame(t, program), mustGame(t, program)
+		a.MainEntry()
+		b.MainEntry()
+		score := func(g *classes.Game) int { return *g.XGoFieldPtr("score").(*int) }
+		child := b.NewWork("Coin")
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted a parent from another game")
+				}
+			}()
+			child.XGoCloneMain(a.Original("Coin"))
+		}()
+		if score(a) != 40 || score(b) != 40 || child.IXGoScriptObject() != nil {
+			t.Fatal("failed clone changed game state")
+		}
+		child.XGoCloneMain(b.Original("Coin"))
+		if score(a) != 40 || score(b) != 42 {
+			t.Fatal("local clone did not run in its own game")
+		}
+	}
+}
+
 func TestClassStorage(t *testing.T) {
 	p := mustCompile(t, map[string][]byte{
 		"main.spx": []byte(`

@@ -30,9 +30,12 @@ func WithExtensions(specs ...xgo.ExtensionSpec) Option {
 	return hostgen.WithExtensions(specs...)
 }
 
+// ProjectExtension is the source and player pair returned by a generated extension.
+type ProjectExtension = xgo.ProjectExtension
+
 // ProjectExtensions selects the source and player settings from one list
 // of extensions generated with ixgo2gen ext -runtime.
-func ProjectExtensions(extensions ...xgo.ProjectExtension) (Option, ispx.ReleaseHost, error) {
+func ProjectExtensions(extensions ...ProjectExtension) (Option, ispx.ReleaseHost, error) {
 	opt, specs, err := hostgen.ProjectExtensions(extensions...)
 	if err != nil {
 		return nil, ispx.ReleaseHost{}, err

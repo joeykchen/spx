@@ -4,13 +4,17 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"testing"
 	"testing/fstest"
 
 	spxfs "github.com/goplus/spx/v4/fs"
 	"github.com/goplus/spx/v4/pkg/ispx"
 	"github.com/goplus/spx/v4/pkg/ispx/compiler"
+	"github.com/goplus/spx/v4/pkg/ispx/publish"
 	"github.com/goplus/spx/v4/pkg/ispx/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func TestRunProject(t *testing.T) {
@@ -90,6 +94,68 @@ func TestRunProject(t *testing.T) {
 	}
 	if _, err := ispx.Open(nil); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectExtension(t *testing.T) {
+	const path = "example.org/score"
+	const key = path + ".Value"
+	adapter := func(value int) any {
+		return ixgo2.HostFunc[func() int](func(f ixgo2.CallFrame) { f.SetInt(0, value) })
+	}
+	pair := compiler.ProjectExtension{
+		Source: xgo.ExtensionSpec{
+			PackagePath: path, Declarations: "package score\nfunc Value() int",
+			Bindings: func() ixgo2.Bindings { return ixgo2.Bindings{key: adapter(41)} },
+		},
+		Runtime: ixgo2.ExtensionSpec{
+			PackagePath: path,
+			Bindings:    func() ixgo2.Bindings { return ixgo2.Bindings{key: adapter(42)} },
+		},
+	}.As("extra")
+	check := func(dir fs.FS, want int) {
+		t.Helper()
+		p, err := ispx.Open(dir, pair)
+		if err != nil {
+			t.Fatal(err)
+		}
+		game, err := p.Instantiate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		game.MainEntry()
+		if got := *game.XGoFieldPtr("score").(*int); got != want {
+			t.Fatalf("score = %d, want %d", got, want)
+		}
+	}
+	src := fstest.MapFS{"main.spx": {Data: []byte("var score int\nscore = extra.value()")}}
+	check(src, 41)
+	opt, host, err := compiler.ProjectExtensions(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	out := xgo.ReleaseDir(dest)
+	if _, err := publish.Write(src, host, out, opt); err != nil {
+		t.Fatal(err)
+	}
+	check(os.DirFS(dest), 42)
+	if p, err := ispx.Open(os.DirFS(dest), pair, pair); err == nil || p != nil {
+		t.Fatal("accepted duplicate extension")
+	}
+	data, err := os.ReadFile(out.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src[runtime.BytecodeFile] = &fstest.MapFile{Data: data}
+	check(src, 42)
+	src[runtime.ManifestFile] = &fstest.MapFile{Data: []byte("broken")}
+	if code, err := ispx.Run(src, pair); err == nil || code != 2 {
+		t.Fatal("ignored a broken manifest", code, err)
+	}
+	plain := fstest.MapFS{"main.xgo": {Data: []byte("import (\"os\"; \"example.org/score\")\nos.Exit(score.Value())")}}
+	if code, err := ispx.Run(plain, pair); err != nil || code != 41 {
+		t.Fatal(code, err)
 	}
 }
 

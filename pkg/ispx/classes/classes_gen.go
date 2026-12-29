@@ -46,13 +46,26 @@ func (p *Game) Original(name string) *Sprite { return p.originals[name] }
 func (p *Game) NewWork(class string) *Sprite { return &Sprite{Game: p, class: class} }
 
 // Main enters the native framework.
-func (p *Game) Main()                  { framework.XGot_Game_Main(p, p.order...) }
-func (p *Game) MainEntry()             { dynamic.Run(p.data) }
-func (w *Sprite) Main()                { dynamic.Run(w.data) }
+func (p *Game) Main()      { framework.XGot_Game_Main(p, p.order...) }
+func (p *Game) MainEntry() { dynamic.Run(p.data) }
+func (w *Sprite) Main()    { dynamic.Run(w.data) }
+
+func (p *Game) accepts(w *Sprite, class string) bool {
+	if p == nil || w == nil || w.Game != p || w.class != class {
+		return false
+	}
+	original := p.originals[class]
+	return original != nil && original != w
+}
+
 func (w *Sprite) XGoClassName() string { return w.class }
 func (w *Sprite) XGoCloneMain(source framework.Sprite) {
+	src, _ := source.(*Sprite)
+	if src == nil || src == w || !src.Game.accepts(w, src.class) || src.Game.groups.Contains(w) {
+		panic("dynamic: invalid clone parent or target")
+	}
 	w.data = nil
-	if parent := source.(*Sprite).data; parent != nil && parent.Fork(w) {
+	if parent := src.data; parent != nil && parent.Fork(w) {
 		w.Main()
 	}
 }
@@ -68,9 +81,7 @@ func (w *Sprite) XGoFieldPtr(name string) any { return dynamic.FieldPtr(w.data, 
 func (p *Game) Group(name string) []*Sprite      { return p.groups.Items(name) }
 func (p *Game) XGoGroupClass(name string) string { return p.groups.Class(name) }
 func (p *Game) XGoSetGroup(name string, values []framework.Sprite) {
-	dynamic.Replace(&p.groups, name, values, func(w *Sprite, class string) bool {
-		return w.Game == p && w.class == class && w != p.originals[class]
-	}, func(w *Sprite) { w.data = nil })
+	dynamic.Replace(&p.groups, name, values, p.accepts, func(w *Sprite) { w.data = nil })
 }
 
 // Model connects the native project and its work classes to the script.

@@ -19,7 +19,7 @@ func run(dir fs.FS) (int, error) {
 
 `ispx.Run` 先调用 `ispx.Open`，成功后挂载资源并在新实例中初始化和启动。初始化或主函数调用 `os.Exit(n)` 时返回 `n, nil`。只调用 `Open` 可以拿到可复用的程序，不执行脚本，也不替换资源。资源挂载在进程内共享，请串行运行项目，并在引擎使用资源期间保持文件系统可用。
 
-`ispx.Open` 根据目录中的文件选择加载方式。发布文件损坏时直接报错，不回退到旁边的源码。
+`ispx.Open` 和 `ispx.Run` 都接受可选的[配对扩展](#挂载扩展)。`ispx.Open` 根据目录中的文件选择加载方式。发布文件损坏时直接报错，不回退到旁边的源码。
 
 | 目录中的发布文件 | 加载方式 |
 | --- | --- |
@@ -129,7 +129,7 @@ import (
 
 通用宿主的 `player.Open` 和 `web.Bytecode` 支持单独加载没有清单的 v1 镜像。要求完整发布目录时用 `player.NewReleaseHost().Open(dir)`，只验证内存中的镜像和清单时用 `player.NewReleaseHost().Load(data, sidecar)`。`player.LoadBytecode` 保留原始镜像加载功能。
 
-有扩展的宿主也可以调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有 v1 镜像的项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
+需要在同一入口打开源码、独立镜像和完整发布包时，使用 `ispx.Open(dir, pairs...)` 或 `native.Main(ispx.Open, pairs...)`。自定义加载流程可调用 `host.OpenProject(dir, source)`。它依次支持完整发布包、仅有 v1 镜像的项目和源码目录。只有两个发布文件都不存在时才调用 `source`。传入 `nil` 可禁用源码编译。目录应在读取期间保持稳定。在支持 `fs.ReadLinkFS` 的文件系统上，指向缺失文件的清单链接会报错。
 
 ### 每局独立的输出
 
@@ -155,6 +155,15 @@ p.InstanceConfig = ixgo2.InstanceConfig{
 
 需要包声明和隐式导入时，用 `ixgo2gen ext -runtime` 生成扩展。下面用 `ext` 表示源码端的扩展包，`extRuntime` 表示它的 `runtime` 子包。游戏和精灵可以直接使用包名，普通 XGo 文件需显式导入。包路径以 `/v2` 结尾时，默认名称仍取自包声明。需要指定别名时用 `As`。
 
+宿主同时支持源码、独立镜像和发布包时，传入同一份扩展即可。`ispx.Open` 会根据目录内容使用对应的实现。
+
+```go
+pair := ext.Extension().As("extra")
+program, err := ispx.Open(dir, pair)
+```
+
+直接运行时调用 `ispx.Run(dir, pair)`，桌面启动器可以直接写 `native.Main(ispx.Open, pair)`。只编译源码时使用编译端扩展。
+
 ```go
 opt := compiler.WithExtensions(ext.ExtensionSpec().As("extra"))
 program, err := compiler.Open(dir, opt)
@@ -167,10 +176,7 @@ program, err := compiler.Open(dir, opt)
 ```go
 opt, host, err := compiler.ProjectExtensions(ext.Extension().As("extra"))
 if err != nil { return err }
-pin, err := publish.Write(dir, host, publish.Outputs{
-    Image: filepath.Join(dest, player.BytecodeFile),
-    Manifest: filepath.Join(dest, player.ManifestFile),
-}, opt)
+pin, err := publish.Write(dir, host, xgo.ReleaseDir(dest), opt)
 ```
 
 独立播放器只需要扩展的运行时子包。
@@ -180,7 +186,7 @@ host := player.NewReleaseHost(extRuntime.ExtensionSpec())
 program, err := host.Open(dir)
 ```
 
-`publish.Write` 从最终镜像确定启动入口，自动记录 SPX 和引擎版本，返回清单的 SHA-256 摘要 `pin`。发布目录 `dest` 应已创建，并由调用方复制 `assets` 资源。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
+`xgo.ReleaseDir(dest)` 选用上面的标准文件名，`xgo` 对应 `github.com/joeykchen/ixgo2/xgo`。需要自定义路径或执行计划时，传入 `publish.Outputs`。`publish.Write` 从最终镜像确定启动入口，自动记录 SPX 和引擎版本，返回清单的 SHA-256 摘要 `pin`。发布目录 `dest` 应已创建，并由调用方复制 `assets` 资源。播放器使用同一份扩展配置，自动装配包路径、绑定、适配器版本和退出规则。Web 端可将 `web.Published(host)` 传给 `web.Main`。发布清单记录扩展包所在模块的版本。
 
 `player.NewReleaseHost()` 创建带 SPX 资源规则和入口的播放器，扩展可通过 `host.Extensions` 设置。需要独立修改配置时先调用 `host.Clone()`。只需要可修改的底层链接器时使用 `host.Host.Clone()`。手写适配器使用 `ExtraPaths`、`Registrations` 和 `Contracts`。发布和加载会对两种来源的扩展路径统一去重。可信的独立 v1 镜像可用 `host.LoadBytecode(data)` 加载。
 
