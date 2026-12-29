@@ -64,7 +64,11 @@ func TestRunProject(t *testing.T) {
 	if p, err := runtime.Open(game); err != nil || p == nil {
 		t.Fatalf("player failed to load a standalone image: %v", err)
 	}
-	if p, err := runtime.NewReleaseHost().Open(game); p != nil || !errors.Is(err, fs.ErrNotExist) {
+	opts, host, err := compiler.ProjectExtensions()
+	if err != nil || len(opts) != 0 || len(host.Extensions) != 0 {
+		t.Fatalf("empty selection returned %d options, %d extensions, %v", len(opts), len(host.Extensions), err)
+	}
+	if p, err := host.Open(game); p != nil || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("expected a missing manifest, got %p, %v", p, err)
 	}
 	// A broken manifest must prevent loading even a valid standalone image.
@@ -130,13 +134,13 @@ func TestProjectExtension(t *testing.T) {
 	}
 	src := fstest.MapFS{"main.spx": {Data: []byte("var score int\nscore = extra.value()")}}
 	check(src, 41)
-	opt, host, err := compiler.ProjectExtensions(pair)
+	opts, host, err := compiler.ProjectExtensions(pair)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dest := t.TempDir()
 	out := xgo.ReleaseDir(dest)
-	if _, err := publish.Write(src, host, out, opt); err != nil {
+	if _, err := publish.Write(src, host, out, opts...); err != nil {
 		t.Fatal(err)
 	}
 	check(os.DirFS(dest), 42)

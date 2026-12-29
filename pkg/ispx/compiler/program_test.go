@@ -525,15 +525,15 @@ func TestExtensionSpecRoundTrip(t *testing.T) {
 	pairs := []xgo.ProjectExtension{{Source: src, Runtime: specs[0]}}
 	invalid := pairs[0]
 	invalid.Runtime.PackagePath = "example.org/other"
-	if opt, host, err := ProjectExtensions(pairs[0], invalid); err == nil || opt != nil || host.Wrap != nil {
+	if opts, host, err := ProjectExtensions(pairs[0], invalid); err == nil || opts != nil || host.Wrap != nil {
 		t.Fatal("invalid pair yielded a usable host", err)
 	}
-	opt, host, err := ProjectExtensions(pairs...)
+	opts, host, err := ProjectExtensions(pairs...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	clear(pairs)
-	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opt)
+	p := mustCompile(t, map[string][]byte{"main.spx": []byte("var n int\nn=ledger.double(21)")}, opts...)
 	data, err := MarshalBytecode(p)
 	if err != nil {
 		t.Fatal(err)

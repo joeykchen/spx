@@ -171,12 +171,12 @@ program, err := compiler.Open(dir, opt)
 
 可同时传入多个扩展。别名、包路径和绑定冲突时整个批次都会被拒绝。若宿主需要主动覆盖已有实现，可传入 `compiler.WithBindings` 或在自定义选项中调用 `h.AddPackage`。
 
-离线构建端可导入 `github.com/goplus/spx/v4/pkg/ispx/publish`。同时编译和发布项目时，`compiler.ProjectExtensions` 从同一组声明得到编译选项与播放配置。
+离线构建端可导入 `github.com/goplus/spx/v4/pkg/ispx/publish`。同时编译和发布项目时，`compiler.ProjectExtensions` 从同一组声明得到编译选项与播放配置。即使项目没有扩展，也可以直接传入 `opts...`，构建器会复用默认宿主。
 
 ```go
-opt, host, err := compiler.ProjectExtensions(ext.Extension().As("extra"))
+opts, host, err := compiler.ProjectExtensions(ext.Extension().As("extra"))
 if err != nil { return err }
-pin, err := publish.Write(dir, host, xgo.ReleaseDir(dest), opt)
+pin, err := publish.Write(dir, host, xgo.ReleaseDir(dest), opts...)
 ```
 
 独立播放器只需要扩展的运行时子包。

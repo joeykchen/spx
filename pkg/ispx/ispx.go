@@ -27,14 +27,11 @@ func Run(dir fs.FS, extensions ...compiler.ProjectExtension) (int, error) {
 // source. Open runs no script code and does not change the resource mount.
 // Pass generated extension pairs to use the same packages in all three modes.
 func Open(dir fs.FS, extensions ...compiler.ProjectExtension) (*runtime.Program, error) {
-	opt, host, err := compiler.ProjectExtensions(extensions...)
+	opts, host, err := compiler.ProjectExtensions(extensions...)
 	if err != nil {
 		return nil, err
 	}
 	return host.OpenProject(dir, func(dir fs.FS) (*runtime.Program, error) {
-		if len(extensions) == 0 {
-			return compiler.Open(dir)
-		}
-		return compiler.Open(dir, opt)
+		return compiler.Open(dir, opts...)
 	})
 }
